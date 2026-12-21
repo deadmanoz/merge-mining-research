@@ -8,12 +8,12 @@
   },
   "retarget_interval": 2016,
   "confirmation_depth": 6,
-  "observed_tip_height": 980176,
+  "observed_tip_height": 981050,
   "finalized_horizon": {
-    "height": 980170,
-    "hash": "000000000000000000019f3f6c4e6b3e2b6e22fc5dbc5242292b12daebf9af78",
-    "time": 1797270824,
-    "mediantime": 1797268845,
+    "height": 981044,
+    "hash": "0000000000000000000106a8a70cfe293bf24a129aa8bc5ef03e3f70842c427c",
+    "time": 1797842349,
+    "mediantime": 1797840824,
     "bits": "17021709"
   },
   "epoch_rows": 487
