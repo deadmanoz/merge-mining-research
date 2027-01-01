@@ -117,6 +117,11 @@ def run_extraction(
             for i, h in enumerate(range(bs, be))
         ]
         hash_results = sorted(rpc.batch(hash_calls), key=lambda x: x["id"])
+        for j, item in enumerate(hash_results):
+            if item.get("error") is not None:
+                raise RuntimeError(
+                    f"getblockhash failed at height {bs + j}: {item['error']}"
+                )
         hashes = [r["result"] for r in hash_results]
 
         block_calls = [
@@ -129,6 +134,11 @@ def run_extraction(
             for i, h in enumerate(hashes)
         ]
         block_results = sorted(rpc.batch(block_calls), key=lambda x: x["id"])
+        for j, item in enumerate(block_results):
+            if item.get("error") is not None:
+                raise RuntimeError(
+                    f"{block_fetch_method} failed at height {bs + j}: {item['error']}"
+                )
         hex_blocks = [r["result"] for r in block_results]
 
         for i, hx in enumerate(hex_blocks):
@@ -171,13 +181,7 @@ def run_extraction(
             except Exception as e:
                 print(f"\n  ! batch {bs}-{be} failed: {e}; retrying individually")
                 for h in range(bs, be):
-                    try:
-                        extract_range(h, h + 1)
-                    except ChildHeaderValidationError:
-                        raise
-                    except Exception as e2:
-                        print(f"    skip h={h}: {e2}")
-                        stats["skipped_parse_error"] += 1
+                    extract_range(h, h + 1)
             processed += be - bs
             if processed % progress_interval < batch_size:
                 elapsed = time.time() - t0

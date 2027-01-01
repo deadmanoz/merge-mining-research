@@ -324,6 +324,16 @@ def main() -> int:
     ]
     validated = [r for r in stales if r.get("validation_status") == "VALID"]
     stales = [r for r in stales if r["classification"] == "stale"]
+    validation_unknown = [
+        row
+        for row in stales
+        if str(row.get("validation_status", "")).startswith("UNKNOWN:")
+    ]
+    if validation_unknown:
+        raise RuntimeError(
+            "stale validation is incomplete; refusing to replace outputs "
+            f"({len(validation_unknown)} of {len(stales)} stale candidates UNKNOWN)"
+        )
     unknown_rows = [r for r in all_results if r["classification"] == "unknown"]
 
     # Write the five bucket-split outputs via the shared writer.
@@ -345,7 +355,7 @@ def main() -> int:
     print(f"\n=== Summary ===")
     print(f"  AuxPoW-bearing records:    {stats['auxpow_records']:,}")
     print(f"  Unique PoW-valid parents:  {len(candidates):,}")
-    print(f"  Canonical:                 {len(candidates) - len(all_results):,}")
+    print(f"  Canonical:                 {counts['canonical']:,}")
     print(f"  Stale candidates:          {len(stales):,}")
     print(f"  Valid stales:              {len(validated):,}")
     print(f"  Rejected nBits:            {len(rejected):,}")

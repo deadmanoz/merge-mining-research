@@ -97,29 +97,14 @@ NON_CHAIN_DOC_STEMS = {"surveyed-infra"}
 UNKNOWN_SOURCE_CLASSIFICATIONS = {"unknown", "orphan"}
 EXCLUDED_SOURCE_CLASSIFICATIONS = {"canonical", "near"}
 STRICT_HEIGHT_COLUMNS = ("btc_bip34_height",)
+# PowData standalone blocks (xaya, rod) and RSK Proofs lack an authentic
+# Bitcoin coinbase BIP34 height claim on unknown rows.
+POWDATA_SYNTHETIC_PARENT_CHAINS = {"xaya", "rod"}
 BTC_COINBASE_SCRIPTSIG_CHAINS = {
-    "qbit",
-    "argentum",
-    "bitcoin-vault",
-    "bitmark",
-    "coiledcoin",
-    "crown",
-    "devcoin",
-    "doichain",
-    "elastos",
-    "emercoin",
-    "fractal",
-    "geistgeld",
-    "groupcoin",
-    "hathor",
-    "huntercoin",
-    "i0coin",
-    "ixcoin",
-    "myriadcoin",
-    "namecoin",
-    "syscoin",
-    "terracoin",
-    "unobtanium",
+    key
+    for key, spec in CHAIN_SPECS.items()
+    if spec.attribution_mode in {"coinbase", "rest"}
+    and key not in POWDATA_SYNTHETIC_PARENT_CHAINS
 }
 MAINCHAIN_CACHE_FILES = (
     "shadow-resolver-mainchain-cache.json",
@@ -346,7 +331,7 @@ def compute_self_pow(block_hash: str, bits: str, row: dict[str, str]) -> bool:
 
 
 def source_schema_for(chain: str, source_kind: str) -> str:
-    """Return ``stale_descendant``, ``rsk``, ``hathor``, ``xaya``, ``validated_stales``, or ``standard``."""
+    """Return ``stale_descendant``, ``rsk``, ``hathor``, ``xaya``, ``rod``, ``validated_stales``, or ``standard``."""
     if source_kind == "stale_descendant":
         return "stale_descendant"
     if chain == "rsk":
@@ -355,6 +340,8 @@ def source_schema_for(chain: str, source_kind: str) -> str:
         return "hathor"
     if chain == "xaya":
         return "xaya"
+    if chain == "rod":
+        return "rod"
     if source_kind == "validated_stales":
         return "validated_stales"
     return "standard"
@@ -771,9 +758,9 @@ def strict_height_evidence(
 ) -> StrictHeightEvidence:
     """Derive strict BIP34 height evidence for an unknown row.
 
-    RSK and Xaya have no strict path. A candidate must be at or above BIP34 activation, match the timestamp's retarget epoch, and fall inside the epoch-bits cache.
+    RSK and PowData chains (Xaya, ROD) have no strict path. A candidate must be at or above BIP34 activation, match the timestamp's retarget epoch, and fall inside the epoch-bits cache.
     """
-    if src.source_schema in {"rsk", "xaya"}:
+    if src.source_schema in {"rsk", "xaya", "rod"}:
         return StrictHeightEvidence("", "", "", False, "")
 
     max_cached_height = max(epoch_bits) + 2015 if epoch_bits else None

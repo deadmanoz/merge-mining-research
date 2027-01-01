@@ -710,3 +710,52 @@ def test_duplicate_registry_keys_fail_closed(tmp_path, monkeypatch):
 
     with pytest.raises(ValueError, match="dupe.json"):
         pi.identify_pool(b"xx/Real/yy")
+
+
+def test_p2wsh_and_p2tr_32_byte_payout_match(pool_clone):
+    """32-byte witness v0 P2WSH and witness v1 P2TR registry addresses match
+    their exact witness script templates without cross-matching."""
+    _clone_dir, add_pool = pool_clone
+    foundry_p2wsh = "bc1qwzrryqr3ja8w7hnja2spmkgfdcgvqwp5swz4af4ngsjecfz0w0pqud7k38"
+    # BIP-350 test vector for v1 P2TR (32-byte program).
+    p2tr_addr = "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0"
+
+    wsh_prog = _bech32_decode_to_program(foundry_p2wsh)
+    tr_prog = _bech32_decode_to_program(p2tr_addr)
+    assert wsh_prog is not None and len(wsh_prog) == 32
+    assert tr_prog is not None and len(tr_prog) == 32
+
+    add_pool(
+        "foundry.json", pool_id="foundry", name="Foundry USA", addresses=[foundry_p2wsh]
+    )
+    add_pool("taproot.json", pool_id="tr", name="TaprootPool", addresses=[p2tr_addr])
+
+    spk_wsh = b"\x00\x20" + wsh_prog
+    spk_tr = b"\x51\x20" + tr_prog
+    assert pi.identify_pool(b"no-tag", [(0, spk_wsh)]) == "Foundry USA"
+    assert pi.identify_pool(b"no-tag", [(0, spk_tr)]) == "TaprootPool"
+    # Version mismatch (v1 script carrying v0 program or vice versa) must not match.
+    assert pi.identify_pool(b"no-tag", [(0, b"\x51\x20" + wsh_prog)]) == "Unknown"
+    assert pi.identify_pool(b"no-tag", [(0, b"\x00\x20" + tr_prog)]) == "Unknown"
+
+
+def test_local_pool_tags_participate_in_longest_first_sort(pool_clone, monkeypatch):
+    """Merged LOCAL_POOL_TAGS and upstream tags sort longest-first."""
+    _clone_dir, add_pool = pool_clone
+    add_pool("short.json", pool_id="short", name="ShortPool", tags=["PoolTag"])
+    monkeypatch.setattr(pi, "LOCAL_POOL_TAGS", [(b"PoolTag Extended", "LocalLongPool")])
+    pi.reset_runtime_pool_tables()
+
+    assert pi.identify_pool(b"xx PoolTag Extended yy") == "LocalLongPool"
+
+
+def test_multi_push_op_return_tag_match(pool_clone):
+    """A pool tag inside the second data push of an OP_RETURN output matches."""
+    _clone_dir, add_pool = pool_clone
+    add_pool("multipush.json", pool_id="mp", name="MultiPushPool", tags=["/MPPool/"])
+
+    spk = b"\x6a\x04ABCD\x08/MPPool/"
+    assert pi.identify_pool_detailed(b"no-tag", [(0, spk)]) == (
+        "MultiPushPool",
+        "op_return",
+    )

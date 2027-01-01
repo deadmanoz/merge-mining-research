@@ -2662,3 +2662,60 @@ def test_live_identity_must_agree_with_source_authenticated_child_bundle(
             output_dir=tmp_path / "monitor",
             relevance_inventory=None,
         )
+
+
+def test_source_stats_sums_publication_exclusions_and_hydrates_canonical_height(
+    tmp_path: Path,
+) -> None:
+    from stale_blocks_analysis.evidence_normalization import merge_stats
+
+    a = SourceStats(publication_exclusions=4, notes={"alpha"})
+    b = SourceStats(publication_exclusions=2, notes={"beta"})
+    merged = merge_stats(a, b)
+    assert merged.publication_exclusions == 6
+    assert merged.rendered_notes() == ["alpha", "beta", "publication_exclusions=6"]
+
+    data_dir = tmp_path / "data"
+    output_dir = tmp_path / "monitor"
+    canon_hex, canon_hash = _header(prev_hash="77" * 32)
+    child = _child_fields("88" * 32)
+    _write_csv(
+        data_dir / "lyncoin_stale_blocks.csv",
+        [
+            {
+                "btc_height": "",
+                "btc_header_hash": canon_hash,
+                "btc_prev_hash": "77" * 32,
+                "btc_time": "1700000000",
+                "btc_bits": "1d00ffff",
+                "btc_header_hex": canon_hex,
+                "child_height": "12",
+                **child,
+                "classification": "canonical",
+                "validation_status": "",
+                "expected_nbits": "1d00ffff",
+            }
+        ],
+    )
+    _write_csv(
+        data_dir / "canonical" / "lyncoin_canonical_blocks.csv",
+        [
+            {
+                "btc_height": "771234",
+                "btc_header_hash": canon_hash,
+                "child_height": "12",
+                **child,
+                "classification": "canonical",
+            }
+        ],
+    )
+
+    build_monitor_evidence_exports(
+        data_dir=data_dir,
+        output_dir=output_dir,
+        relevance_inventory=None,
+    )
+    rows = _read_csv(output_dir / "lyncoin_monitor_evidence.csv")
+    assert len(rows) == 1
+    assert rows[0]["classification"] == "canonical"
+    assert rows[0]["btc_height"] == "771234"

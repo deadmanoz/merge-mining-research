@@ -59,11 +59,15 @@ class ChildHeaderValidationError(ValueError):
 
 def _read_txin(buf: bytes, pos: int) -> tuple[dict, int]:
     """Read one transaction input at ``pos``; return ``(txin_dict, new_pos)``."""
+    if pos + 36 > len(buf):
+        raise ValueError("truncated txin outpoint")
     prev_hash = buf[pos : pos + 32]
     pos += 32
     prev_idx = struct.unpack_from("<I", buf, pos)[0]
     pos += 4
     script_len, pos = _varint(buf, pos)
+    if pos + script_len + 4 > len(buf):
+        raise ValueError("truncated txin scriptSig or sequence")
     scriptsig = buf[pos : pos + script_len]
     pos += script_len
     sequence = struct.unpack_from("<I", buf, pos)[0]
@@ -78,9 +82,13 @@ def _read_txin(buf: bytes, pos: int) -> tuple[dict, int]:
 
 def _read_txout(buf: bytes, pos: int) -> tuple[dict, int]:
     """Read one transaction output at ``pos``; return ``(txout_dict, new_pos)``."""
+    if pos + 8 > len(buf):
+        raise ValueError("truncated txout value")
     value = struct.unpack_from("<Q", buf, pos)[0]
     pos += 8
     script_len, pos = _varint(buf, pos)
+    if pos + script_len > len(buf):
+        raise ValueError("truncated txout scriptPubKey")
     pkscript = buf[pos : pos + script_len]
     pos += script_len
     return {"value": value, "pkscript": pkscript}, pos
@@ -117,10 +125,16 @@ def read_transaction(buf: bytes, pos: int) -> tuple[dict, int]:
     if has_witness:
         for _ in range(vin_count):
             stack_count, pos = _varint(buf, pos)
+            if stack_count > len(buf) - pos:
+                raise ValueError("truncated witness stack count")
             for _ in range(stack_count):
                 item_len, pos = _varint(buf, pos)
+                if pos + item_len > len(buf):
+                    raise ValueError("truncated witness item")
                 pos += item_len
 
+    if pos + 4 > len(buf):
+        raise ValueError("truncated tx locktime")
     locktime = struct.unpack_from("<I", buf, pos)[0]
     pos += 4
 
@@ -142,6 +156,8 @@ def read_transaction(buf: bytes, pos: int) -> tuple[dict, int]:
 def read_merkle_branch(buf: bytes, pos: int) -> tuple[list[bytes], int]:
     """Read a ``vMerkleBranch`` (varint count + that many 32-byte hashes)."""
     count, pos = _varint(buf, pos)
+    if count * 32 > len(buf) - pos:
+        raise ValueError("truncated merkle branch")
     hashes = []
     for _ in range(count):
         hashes.append(buf[pos : pos + 32])
@@ -152,13 +168,19 @@ def read_merkle_branch(buf: bytes, pos: int) -> tuple[list[bytes], int]:
 def read_auxpow(buf: bytes, pos: int) -> tuple[dict, int]:
     """CAuxPow in ``auxpow.h`` order: parent coinbase, ``hashBlock``, merkle branch, ``nIndex``, chain branch, ``nChainIndex``, 80-byte parent header."""
     coinbase_tx, pos = read_transaction(buf, pos)
+    if pos + 32 > len(buf):
+        raise ValueError("truncated auxpow hashBlock")
     hash_block = buf[pos : pos + 32]
     pos += 32
     merkle_branch, pos = read_merkle_branch(buf, pos)
+    if pos + 4 > len(buf):
+        raise ValueError("truncated auxpow merkle index")
     merkle_index = struct.unpack_from("<i", buf, pos)[0]
     pos += 4
 
     chain_merkle_branch, pos = read_merkle_branch(buf, pos)
+    if pos + 84 > len(buf):
+        raise ValueError("truncated auxpow chain index or parent header")
     chain_index = struct.unpack_from("<i", buf, pos)[0]
     pos += 4
     parent_header_raw = buf[pos : pos + 80]

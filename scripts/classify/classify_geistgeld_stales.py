@@ -114,8 +114,10 @@ def stream_candidates(input_path: Path) -> tuple[dict[str, dict], dict[str, int]
             stats["total"] += 1
             try:
                 rec = json.loads(line)
-            except json.JSONDecodeError:
-                continue
+            except json.JSONDecodeError as exc:
+                raise ValueError(
+                    f"malformed JSONL at line {stats['total']} in {input_path}: {exc}"
+                ) from exc
             ap = rec.get("auxpow")
             if not ap:
                 continue
@@ -316,6 +318,17 @@ def main() -> int:
     # header is an unknown. This runs before the write so the buckets below are
     # the ones on disk.
     route_rejected_stale_rows(pre_stales)
+    remaining_stales = [r for r in pre_stales if r["classification"] == "stale"]
+    validation_unknown = [
+        row
+        for row in remaining_stales
+        if str(row.get("validation_status", "")).startswith("UNKNOWN:")
+    ]
+    if validation_unknown:
+        raise RuntimeError(
+            "stale validation is incomplete; refusing to replace outputs "
+            f"({len(validation_unknown)} of {len(remaining_stales)} stale candidates UNKNOWN)"
+        )
 
     # Write the five bucket-split outputs via the shared writer.
     canonical_path, unknown_path, error_block_path = derive_split_paths(

@@ -58,6 +58,27 @@ def test_batch_empty_short_circuits():
     assert fake.requests == []
 
 
+def test_batch_rejects_count_or_id_mismatch():
+    calls = [
+        {"jsonrpc": "1.0", "id": 0, "method": "getblockcount", "params": []},
+        {"jsonrpc": "1.0", "id": 1, "method": "getblockcount", "params": []},
+    ]
+    short_rpc = BtcRpc(transport=FakeTransport([{"id": 0, "result": 1, "error": None}]))
+    with pytest.raises(RuntimeError, match="sent 2 calls, got 1"):
+        short_rpc.batch(calls)
+
+    wrong_id_rpc = BtcRpc(
+        transport=FakeTransport(
+            [
+                {"id": 0, "result": 1, "error": None},
+                {"id": 99, "result": 2, "error": None},
+            ]
+        )
+    )
+    with pytest.raises(RuntimeError, match="response IDs do not match"):
+        wrong_id_rpc.batch(calls)
+
+
 def test_rpc_batch_functional_drop_in():
     fake = FakeTransport(
         [

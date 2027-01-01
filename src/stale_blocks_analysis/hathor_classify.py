@@ -32,6 +32,8 @@ from .btc_classify import (
 )
 from .btc_rpc import BtcRpc
 from .btc_stale_validation import validate_stale_header_context
+from .config import ERROR_BLOCKS_CSV
+from .error_blocks import load_error_block_keys
 from .hathor_acquisition import ACQUISITION_COLUMNS, acquisition_record_sha256
 
 
@@ -356,6 +358,11 @@ def classify_hathor(
                 validated_handle, fieldnames=OUTPUT_COLUMNS, lineterminator="\n"
             )
             validated_writer.writeheader()
+            error_block_keys = (
+                load_error_block_keys(ERROR_BLOCKS_CSV)
+                if ERROR_BLOCKS_CSV.is_file()
+                else set()
+            )
 
             pending: list[tuple[dict[str, Any], bool]] = []
 
@@ -371,7 +378,15 @@ def classify_hathor(
                     )
                     _write_row(writers[category], result, columns)
                     counts[category] += 1
-                    if category == "stale" and result["validation_status"] == "VALID":
+                    if (
+                        category == "stale"
+                        and result["validation_status"] == "VALID"
+                        and (
+                            int(result["btc_height"]),
+                            str(result["btc_header_hash"]).lower(),
+                        )
+                        not in error_block_keys
+                    ):
                         _write_row(validated_writer, result, OUTPUT_COLUMNS)
                         counts["validated_stales"] += 1
                 pending.clear()

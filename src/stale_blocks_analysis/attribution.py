@@ -49,7 +49,6 @@ from .template_producers import fold_template_producer
 ATTRIBUTIONS_CSV = (
     RESULTS_DIR / "analysis" / "pool-attribution" / "stale-block-attributions.csv"
 )
-ATTRIBUTIONS_CSV.parent.mkdir(parents=True, exist_ok=True)
 
 # Consumers group on this vocabulary. A value outside it would split groups.
 ATTRIBUTION_BASES = ("coinbase", "rsk_historical", "unattributed")
@@ -556,6 +555,7 @@ def publish_attribution_artifacts(
     if batch_floor is not None:
         min_height = batch_floor
     meta_path = csv_path.with_suffix(".meta.json")
+    csv_path.parent.mkdir(parents=True, exist_ok=True)
     staging = csv_path.parent / f".{csv_path.stem}.staging"
     shutil.rmtree(staging, ignore_errors=True)
     staging.mkdir(parents=True)

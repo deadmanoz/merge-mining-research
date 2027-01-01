@@ -211,6 +211,17 @@ def main():
     print(f"  VALID:    {len(validated)}")
     print(f"  REJECTED: {len(rejected)}")
     print(f"  UNKNOWN:  {len(unknown)}")
+    remaining_stales = [s for s in stales if s["classification"] == "stale"]
+    validation_unknown = [
+        row
+        for row in remaining_stales
+        if str(row.get("validation_status", "")).startswith("UNKNOWN:")
+    ]
+    if validation_unknown:
+        raise RuntimeError(
+            "stale validation is incomplete; refusing to replace outputs "
+            f"({len(validation_unknown)} of {len(remaining_stales)} stale candidates UNKNOWN)"
+        )
 
     # --- Phase 4: output (five bucket-split files + the rejected audit file) ---
     print(f"\n=== Output ===")
