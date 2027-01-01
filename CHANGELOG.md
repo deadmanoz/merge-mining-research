@@ -8,6 +8,14 @@ outbound connections from private infrastructure through dedicated bridges and
 an owned host nft policy. Preserve archival flags and document sequential
 backup, monitoring acceptance and scoped recovery.
 
+Update the live-node build defaults to Namecoin 32.0, Syscoin 5.1.2, Elastos 1.0.3,
+RSKj 9.0.4 and Fractal 0.4.0. Pin the Fractal archive hash, refresh its
+runtime base and RSK's Java security package, and allow explicit RSK JAR
+and Elastos image selections for retained runtimes. Document release
+verification limits and the backup-first sequence for authorised live upgrades.
+Build Namecoin from its pinned signed source release and gate the image on
+unit and focused AuxPoW/name functional tests.
+
 Add [`docs/historical-events.md`](docs/historical-events.md) connecting the
 published merge-mining evidence to the July 2015 BIP66 forks (four
 `consensus_invalid_parent` descendants across 13 child observations, three

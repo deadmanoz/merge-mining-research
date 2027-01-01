@@ -1,7 +1,4 @@
-# Allowlist only the preserved native binaries and the Dockerfile.
+# Only the verified source archive and Dockerfile enter the build.
 **
 !Dockerfile
-!binaries/
-binaries/**
-!binaries/namecoind
-!binaries/namecoin-cli
+!source.tar.gz

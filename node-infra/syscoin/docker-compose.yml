@@ -3,7 +3,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: ${SYSCOIN_IMAGE:-merge-mining-research/syscoind:5.1.0-native}
+    image: ${SYSCOIN_IMAGE:-merge-mining-research/syscoind:5.1.2-native}
     platform: linux/amd64
     container_name: ${SYSCOIN_CONTAINER_NAME:-syscoind}
     user: "1000:1000"

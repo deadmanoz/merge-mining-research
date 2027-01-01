@@ -3,7 +3,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: merge-mining-research/elastos:1.0.2
+    image: ${ELASTOS_IMAGE:-merge-mining-research/elastos:1.0.3}
     platform: linux/amd64
     user: "1000:1000"
     restart: ${ELASTOS_RESTART_POLICY:-no}

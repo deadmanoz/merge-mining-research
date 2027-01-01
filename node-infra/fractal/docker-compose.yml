@@ -3,7 +3,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: ${FRACTAL_IMAGE:-merge-mining-research/fractald:0.3.0}
+    image: ${FRACTAL_IMAGE:-merge-mining-research/fractald:0.4.0}
     platform: linux/amd64
     container_name: ${FRACTAL_CONTAINER_NAME:-fractald}
     restart: ${FRACTAL_RESTART_POLICY:-no}

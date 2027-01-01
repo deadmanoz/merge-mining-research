@@ -1,13 +1,20 @@
-# Syscoin Core (preserved native runtime)
+# Syscoin Core
 
-This workspace runs the reviewed Linux `syscoind` and `syscoin-cli` v5.1.0
-binaries preserved from the original native node. It preserves that runtime; it
-does not compile a new Syscoin release. The Dockerfile checks the exact binary
+This workspace runs the upstream Linux `syscoind` and `syscoin-cli` v5.1.2
+binaries. It does not compile Syscoin. The Dockerfile checks the exact binary
 hashes during the image build and runs as UID/GID `1000:1000` on `linux/amd64`.
 
+The [5.1.2 release](https://github.com/syscoin/syscoin/releases/tag/v5.1.2)
+is a drop-in update for 5.1.0, including network-message validation fixes.
+Verify `syscoin-5.1.2-x86_64-linux-gnu.tar.gz` against SHA-256
+`cc4fb10d9c0794fc80c673db1636a7bc36892e3954facb94446db35070149e48`
+before extracting its binaries. Upstream's `SHA256SUMS.asc` contains plain
+hashes, not an OpenPGP signature; this pin relies on the official HTTPS
+release channel.
+
 The build context allowlist contains only `Dockerfile` and the two files under
-the ignored `binaries/` directory. Populate that directory from the private
-archive before building. Never put a datadir, config, wallet, cookie, or `.env`
+the ignored `binaries/` directory. Populate that directory from the verified release
+or private archive before building. Never put a datadir, config, wallet, cookie, or `.env`
 in the build context.
 
 The private archive and populated build binaries may share read-only hardlinks.

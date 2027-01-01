@@ -92,19 +92,31 @@ Host runtime startup must wait for required data mounts and private network
 interfaces before automatically starting containers whose RPC endpoints bind
 those addresses. Verify this ordering in the normal reboot acceptance check.
 
-Namecoin and Syscoin use preserved native Linux binaries, verified by hash
-at image build time. Their ignored `binaries/` inputs come from the private
-source archive. Keep the separate config bind read-only and both bind sources
-noncreating. Review old host-specific settings before offline starts. Preserve
-the observed index state, and enable live restart only after acceptance.
+Namecoin builds and tests its pinned signed source release from the ignored
+`source.tar.gz`; Syscoin packages verified native release binaries from the
+ignored `binaries/` directory. Their Dockerfiles check the input hashes.
+Keep the separate config bind read-only and both bind sources noncreating.
+Review old host-specific settings before offline starts. Preserve the observed
+index state, and enable live restart only after acceptance.
 
-Elastos packages preserved release binaries and mounts the complete node root
+Elastos packages verified release binaries and mounts the complete node root
 at `/data`, keeping the daemon's database in its `elastos` child. RSK packages
-the preserved JAR and matching Java runtime, with one noncreating data bind
+the selected JAR and matching Java runtime, with one noncreating data bind
 containing the active `mainnet/database/unitrie` directory. Preserve those path
 relationships, keep logs inside the data binds, and use networkless overlays for initial reads. Image defaults must
 exit harmlessly without initializing node state. The RSK JSON-RPC recipe uses
 quoted positional arguments so JSON values retain their argument boundaries.
+
+For an explicitly authorised live-node upgrade, verify the upstream release
+artifact before populating separate build inputs. Keep the previous image,
+private selections and configuration. Stop only the selected node gracefully,
+capture a fresh recovery point after shutdown, then start the new image against
+the existing datadir. Verify version, recorded historical block anchors, index
+state, peers, tip progress and downstream polling before moving on. Do not
+reindex, prune or upgrade parked historical nodes as part of this process.
+The workspace READMEs record release verification limits. A local snapshot
+is a rollback point, not protection against loss of its storage pool;
+record off-host replication separately.
 
 Fractal adoption uses the retained image and existing datadir with an explicit
 `bitcoin.conf`, a noncreating bind and initial networkless reads. Do not run

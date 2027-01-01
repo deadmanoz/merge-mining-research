@@ -1,12 +1,12 @@
-# Elastos v1.0.2 runtime using the two preserved native Linux binaries.
+# Elastos v1.0.3 runtime using the two verified upstream Linux binaries.
 #
 # This image deliberately does not compile or upgrade Elastos. The binaries
-# are supplied from the reviewed private archive and their hashes are checked
+# are supplied from a verified release or private archive and their hashes are checked
 # during the image build.
 FROM debian:bookworm-slim
 
-ARG ELA_SHA256=b1e2f3e43b772ac50e67db235b1c0df1110622db3b6d039370114dcbf1da4f2e
-ARG ELA_CLI_SHA256=de429a77685793864c9b510fb2917e080786ebd46b262a0785b096a0ad00d544
+ARG ELA_SHA256=176c27be61fd60dee2aba5e5e21651e41134973a054336822ccee4230524a0ad
+ARG ELA_CLI_SHA256=51059471fa8923f3934b1eaacf98f7fa1d49602a2377dd236c5591d29f30c5c2
 
 RUN groupadd --gid 1000 ela \
     && useradd --uid 1000 --gid 1000 --create-home --home-dir /home/ela \
