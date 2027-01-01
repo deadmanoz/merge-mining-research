@@ -6,6 +6,14 @@ All paths and commands are relative to the repository root.
 
 ## Node Infrastructure
 
+Terracoin and Qbit have explicit hardened live overlays for confirmed-block
+collection. They retain archival storage and existing binaries while bounding
+privileges/resources and using dedicated bridges with host-enforced egress
+isolation. Follow [`legacy-isolation`](../node-infra/legacy-isolation/README.md)
+for private selections, policy persistence, sequential backups and acceptance.
+These controls mitigate exposure; they do not establish that inherited
+protocol vulnerabilities are patched. Keep offline profiles separate.
+
 `node-infra/qbit/` owns the pinned Qbit archival build and explicit acquisition
 worker and uses the same profile model as the other node workspaces: the base
 Compose file publishes RPC only on the selected host address in

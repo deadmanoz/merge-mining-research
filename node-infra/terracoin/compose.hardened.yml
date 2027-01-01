@@ -1,0 +1,42 @@
+# Layer after compose.live.yml for a confirmed-block archival collector.
+services:
+  terracoind:
+    network_mode: !reset null
+    networks: [isolated]
+    ports: !override
+      - "${TERRACOIN_RPC_BIND:?set a private RPC bind address}:13332:13332"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777"]
+    memswap_limit: 5g
+    volumes:
+      - type: bind
+        source: ${TERRACOIN_DATA_DIR:?set existing data directory}/terracoin.conf
+        target: /home/terracoin/.terracoincore/terracoin.conf
+        read_only: true
+        bind:
+          create_host_path: false
+    command:
+      - -datadir=/home/terracoin/.terracoincore
+      - -daemon=0
+      - -server=1
+      - -printtoconsole
+      - -listen=0
+      - -dnsseed=0
+      - -blocksonly=1
+      - -rpcbind=0.0.0.0
+      - -rpcallowip=127.0.0.1
+      - -rpcallowip=${TERRACOIN_RPC_CLIENT:?set the collector private IP}
+      - -rpcallowip=${LEGACY_MONITOR_CIDR:?set the development collector network}
+      - -rpcallowip=${TERRACOIN_BRIDGE_GATEWAY:?set the dedicated bridge gateway}
+      - -rpcport=13332
+networks:
+  isolated:
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.name: mmr-trc
+    ipam:
+      config:
+        - subnet: ${TERRACOIN_BRIDGE_CIDR:?set an unused dedicated subnet}
+          gateway: ${TERRACOIN_BRIDGE_GATEWAY:?set the dedicated bridge gateway}

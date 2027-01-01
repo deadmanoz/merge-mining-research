@@ -1,0 +1,37 @@
+# Substitute the three @...@ values with validated private deployment inputs.
+# This owns only one table. Never flush the host ruleset.
+table inet mmr_legacy_isolation {
+  set private_v4 {
+    type ipv4_addr
+    flags interval
+    elements = { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8,
+                 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16,
+                 198.18.0.0/15, 224.0.0.0/4, 240.0.0.0/4 }
+  }
+  set collectors_v4 {
+    type ipv4_addr
+    flags interval
+    elements = { @COLLECTOR_IP@, @MONITOR_CIDR@ }
+  }
+  chain published_rpc {
+    type filter hook prerouting priority -150; policy accept;
+    ip daddr @RPC_BIND@ tcp dport { 13332, 8354 } ip saddr @collectors_v4 accept
+    ip daddr @RPC_BIND@ tcp dport { 13332, 8354 } counter drop
+  }
+  chain host_input {
+    type filter hook input priority -10; policy accept;
+    iifname { "mmr-trc", "mmr-qbit" } ct direction reply ct state established,related accept
+    iifname { "mmr-trc", "mmr-qbit" } counter drop
+  }
+  chain container_forward {
+    type filter hook forward priority -10; policy accept;
+    iifname { "mmr-trc", "mmr-qbit" } ct direction reply ct state established,related accept
+    iifname { "mmr-trc", "mmr-qbit" } ip daddr @private_v4 counter drop
+    iifname { "mmr-trc", "mmr-qbit" } meta nfproto ipv4 meta l4proto tcp accept
+    iifname { "mmr-trc", "mmr-qbit" } counter drop
+    oifname { "mmr-trc", "mmr-qbit" } ct state established,related accept
+    oifname "mmr-trc" ip saddr @collectors_v4 tcp dport 13332 accept
+    oifname "mmr-qbit" ip saddr @collectors_v4 tcp dport 8354 accept
+    oifname { "mmr-trc", "mmr-qbit" } counter drop
+  }
+}

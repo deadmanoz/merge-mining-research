@@ -1,0 +1,13 @@
+[Unit]
+Description=Terracoin and Qbit private-network isolation
+After=local-fs.target
+Before=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/mmr-legacy-isolation-load
+ExecReload=/usr/local/sbin/mmr-legacy-isolation-load
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

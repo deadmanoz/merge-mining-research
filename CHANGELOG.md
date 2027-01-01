@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+Add hardened Terracoin and Qbit live profiles with read-only roots/configs,
+no capabilities, blocks-only operation and bounded resources. Isolate their
+outbound connections from private infrastructure through dedicated bridges and
+an owned host nft policy. Preserve archival flags and document sequential
+backup, monitoring acceptance and scoped recovery.
+
 Add [`docs/historical-events.md`](docs/historical-events.md) connecting the
 published merge-mining evidence to the July 2015 BIP66 forks (four
 `consensus_invalid_parent` descendants across 13 child observations, three

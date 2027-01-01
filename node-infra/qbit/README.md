@@ -106,3 +106,13 @@ producer authenticates the retained calls and reruns its coverage and proof
 checks without starting the node or changing the sealed source. See
 [`docs/chains/qbit.md`](../../docs/chains/qbit.md) for classification and
 publication provenance.
+## Live containment
+
+The optional `compose.hardened.yml` keeps all four archival flags and the
+existing image while disabling transaction relay, bounding resources and
+restricting container privileges/writes. Install the host network policy
+before using its dedicated bridge. Follow the
+[isolation and recovery runbook](../legacy-isolation/README.md), including
+private RPC allowlists and archived-byte/collector checks. Do not combine
+this live profile with `compose.offline.yml`.
+

@@ -116,6 +116,11 @@ pipeline reference before regenerating either family.
 
 ## Operational Safety
 
+Terracoin and Qbit hardened live overlays depend on the host nft policy in
+`node-infra/legacy-isolation/`. Install and verify that policy before starting
+the dedicated bridges. Keep archival flags, private config/data paths and
+offline profiles intact; use the documented backup and consumer checks.
+
 Read [docs/node-operations.md](docs/node-operations.md) before node
 or archive work, then the workspace README. Read the ignored
 `docs/private/infra-access.md` in the operator's primary checkout for private
