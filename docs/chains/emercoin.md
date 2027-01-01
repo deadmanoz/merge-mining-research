@@ -5,7 +5,7 @@
 | Ticker | EMC |
 | AuxPoW activation | 2017-03-17 (EMC height 219,809; block timestamp 1489767965 UTC; `consensus.MMHeight` in `src/chainparams.cpp:158`) |
 | Network status | Active (hybrid PoW/PoS, Peercoin lineage; DNS seed `seed.emercoin.com` healthy) |
-| Chronological position | 15 of 27 (after terracoin; before rsk) |
+| Chronological position | 15 of 28 (after terracoin; before rsk) |
 | In Stifter et al. 2018 baseline | **No** (not among the paper's seven measured chains; Emercoin merge-mined inside the paper's window from 2017-03 but was not a sampled data source) |
 | AuxPoW chain ID | `666` (`0x29A`), enforced via raw conditional at `src/pow.cpp:173` (`pblock->GetChainID() != AUXPOW_CHAIN_ID` rejected). No `fStrictChainId` flag - strict-chain-ID semantics are hard-coded. |
 | Consensus model | Hybrid PoW/PoS. Only PoW blocks carry the AuxPoW commitment; PoS blocks have none. `IsProofOfStake()` predicate at `src/chain.h:211` reads `nFlags & BLOCK_PROOF_OF_STAKE` (bit 0). Measured PoW share over the post-MMHeight window: **15.5 %**. |

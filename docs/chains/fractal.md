@@ -11,7 +11,7 @@ BTC direct-stale rows.
 | Ticker | FB |
 | AuxPoW activation | Fractal's post-genesis chain launched 2024-09-09; AuxPoW is permitted from height 1 and first observed at height 2. Height 0 reuses Bitcoin's 2009 genesis. |
 | Network status | Active. The research node and latest official binary release are v0.3.0 as audited on 2026-07-22. |
-| Chronological position | 27 of 27 (latest, after Lyncoin) |
+| Chronological position | 27 of 28 (after Lyncoin; before Qbit) |
 | In Stifter et al. 2018 baseline | **No** (not among the paper's seven measured chains; chain post-dates the paper by 6+ years) |
 | AuxPoW chain ID | `0x2024` (decimal 8228) |
 | Block time | 30 s aggregate target; Cadence Mining targets roughly one-third AuxPoW, and v0.3.0 adds a third Indexer class after height 1,500,000 |
@@ -20,7 +20,7 @@ BTC direct-stale rows.
 | Validated CSV | `data/validated-stales/fractal_validated_stales.csv` (40 rows) |
 | Novelty report | [Current counts](../../results/novelty.md) |
 
-Fractal Bitcoin is the newest merge-mined chain in the integrated set. Its
+Fractal Bitcoin is one of the most recent merge-mined chains in the integrated set (preceding Qbit). Its
 parent coinbases contain markers historically attributed to Foundry, AntPool,
 ViaBTC, MARA, F2Pool, and other contemporary pools. These unauthenticated
 miner-selected strings are attribution evidence, not independent proof of
@@ -92,7 +92,7 @@ Classification runs through the shared thin-classifier entry point,
 `scripts/classify/classify_fractal_stales.py` wrapper delegates to.
 
 Historical extraction counts from the 2026-05-29 run, followed by the
-2026-07-18 classifier reproduction:
+30 August current-Core reclassification:
 
 | Stage | Rows |
 |---|---:|
@@ -101,10 +101,10 @@ Historical extraction counts from the 2026-05-29 run, followed by the
 | AuxPoW rows extracted | 601,760 |
 | Parse errors | 0 |
 | Self-target-PoW-valid unique parent headers | 59,504 |
-| Canonical BTC parents | 58,980 |
-| Stale-labelled candidates | 31 |
-| BTC unknowns | 493 |
-| Publication-gate-accepted direct-stale rows | 31 |
+| Canonical BTC parents | 58,970 |
+| Stale-labelled candidates | 40 |
+| BTC unknowns | 494 |
+| Publication-gate-accepted direct-stale rows | 40 |
 | Publication-gate rejected stale rows | 0 |
 
 Private operational outputs are bucket-split by classification. The
@@ -112,9 +112,9 @@ synchronized local mirror retains the classified and validated files plus the
 July canonical-refresh note; the bulky raw extraction and intermediate remain
 on the archival tier:
 
-- `fractal_stale_blocks.csv` (31 stale rows)
-- `fractal_unknown_blocks.csv` (493 unknown rows)
-- `fractal_canonical_blocks.csv` (58,980 canonical parents)
+- `fractal_stale_blocks.csv` (40 stale rows)
+- `fractal_unknown_blocks.csv` (494 unknown rows)
+- `fractal_canonical_blocks.csv` (58,970 canonical parents)
 - `fractal_validated_stales.csv`
 
 Only the compact validated loader input is committed publicly.

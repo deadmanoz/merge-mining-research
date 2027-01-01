@@ -16,13 +16,13 @@ by the main analysis package:
   The source URL and finalized block identity are recorded in its manifest. This is
   reproducible input data, not a private runtime cache.
 
-- `stale_descendants.csv` - 21 publication-gate-accepted Bitcoin stale-fork
+- `stale_descendants.csv` - 23 publication-gate-accepted Bitcoin stale-fork
   continuation parent verdicts. Each candidate's authenticated ancestry reaches
   a trusted stale root, every prospective direct root passes the active-mainchain
   predecessor gate, and consensus-invalid candidates take error-block
   precedence. Loaders admit only `classification=stale_descendant` and
   `validation_status=VALID_STALE_DESCENDANT` rows.
-- `stale_descendant_observations.csv` - 33 authenticated child-chain witnesses
+- `stale_descendant_observations.csv` - 35 authenticated child-chain witnesses
   for the accepted parents. Source coordinates, hashes, and child headers bind
   each witness to its archive row. `source_classification` records the source
   bucket for audit; it does not determine the parent verdict.
@@ -143,7 +143,7 @@ coiledcoin's `eligius_attack_window`). `btc_bits` is canonical lowercase
 
 The 20 July 2026 audit replayed all 3,652 accepted direct observations against
 Bitcoin Core tip 958,882. All passed their available checks; this was not a
-full-block consensus replay. RSK's 353 accepted rows still lack evidence for the two
+full-block consensus replay. RSK's 351 accepted rows still lack evidence for the two
 coinbase-dependent checks.
 The 3 August Elastos/Syscoin refresh added 44 accepted direct observations, and
 the 30 August same-generation Namecoin/Fractal refresh added another 33. Each
@@ -198,6 +198,6 @@ STALE_BLOCKS_DIR=/path/to/stale-blocks \
 The same variable is respected by `scripts/fetch-data.sh`.
 
 `invalid-blocks/` is an ignored clone pinned in `data-sources.tsv`. It supplies
-the complete bodies used to authenticate the ten external body-invalid
+the complete bodies used to authenticate the twelve external body-invalid
 verdicts in `error-blocks/body_evidence.csv`; use `INVALID_BLOCKS_DIR` to
 select another checkout of that pin. Run `scripts/fetch-data.sh` to fetch it.

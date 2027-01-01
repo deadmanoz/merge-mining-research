@@ -1,5 +1,17 @@
 # Qbit historical acquisition
 
+| Field | Value |
+|---|---|
+| Ticker | QBIT |
+| AuxPoW activation | 2026-07-16 (first authenticated AuxPoW observation; mainnet genesis dated 2026-07-15) |
+| Network status | Active (archival node synced and hardened live collector configured) |
+| Chronological position | 28 of 28 (latest, after Fractal Bitcoin) |
+| In Stifter et al. 2018 baseline | **No** (launched 8 years after the paper) |
+| AuxPoW chain ID | 47 (`0x002f`) |
+| Source tag (in code) | `qbit` |
+| Loader | `load_qbit_stales()` in `src/stale_blocks_analysis/stale_blocks.py` |
+| Validated CSV | `data/validated-stales/qbit_validated_stales.csv` (4 rows) |
+
 The first acquisition assignment completed on 10 September 2026. A fresh,
 fully validating native archive supplied every active-chain block from genesis
 through height 80,986. Replay auditing authenticated all 80,987 blocks and

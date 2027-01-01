@@ -5,7 +5,7 @@
 | Ticker | GPC |
 | AuxPoW activation | 2012-02-16 (catalogue date, verified from the dump - see §2 quirks) |
 | Network status | **Dead** - no live nodes, no public explorer, no Arweave archive |
-| Chronological position | 7 of 27 (after namecoin, geistgeld, i0coin, ixcoin, coiledcoin, devcoin; before huntercoin) |
+| Chronological position | 7 of 28 (after namecoin, geistgeld, i0coin, ixcoin, coiledcoin, devcoin; before huntercoin) |
 | In Stifter et al. 2018 baseline | **Yes** (one of the paper's seven measured Bitcoin-parent chains; Table 1) |
 | Block time | ~60 s nominal (per the chain catalogue) |
 | Source tag (in code) | `groupcoin` |
@@ -63,7 +63,7 @@ Groupcoin (GPC) was a ~2011-launched Namecoin-family merge-mined chain (a Devcoi
 **Chain-specific quirks.**
 
 - **`scriptPubKey.addresses` are Groupcoin-base58-encoded.** The dump pre-decodes parent-coinbase outputs but the decoder runs Groupcoin's address format (e.g. `2hihMi7xggbZxKgJsF8FcA86qSSHVBQzY6R` - `2h…` prefix), not BTC mainnet's. The classifier therefore renders `coinbase_outputs` from `scriptPubKey.hex` into the shared canonical rendering (Bitcoin address for address-bearing standard templates, raw scriptPubKey hex otherwise; see [`data-reference.md`](../data-reference.md)), never from the `addresses` field.
-- **A handful of `vout` entries are non-standard parser artifacts.** Some leading outputs decode as `20d7ad…` (a 32-byte push that is the merge-mining commit rather than a real output) or the ASCII string `736372697074` ("script"). They are preserved as source evidence; a future attribution pass must ignore them and use scriptSig markers or valid outputs instead.
+- **Some real Bitcoin parent coinbase `vout` entries carry non-standard raw scripts.** For example, canonical Bitcoin block `170,791` carries literal `736372697074` (ASCII `"script"`) as its actual on-chain first output `scriptPubKey` (verified against Bitcoin Core `getblock`), and some blocks carry leading 32-byte commitment pushes (`20d7ad...`). These are genuine Bitcoin coinbase output bytes preserved verbatim, not parser artifacts; address-based pool attribution naturally skips non-address scripts while retaining standard payout recipients.
 - **Very high AuxPoW density (93 %).** Almost every Groupcoin block carries an AuxPoW parent header. About 2.2 % of them survive as unique PoW-valid parents (4,868 of 218,494) and proceed to Bitcoin RPC classification.
 - **Activation date matches the catalogue.** First AuxPoW-bearing block at GPC 17,187 has `parent_block.time` 2012-02-16 10:56:16 UTC; the catalogue's `2012-02-16` is correct and `CHAINS_BY_AUXPOW_ACTIVATION` did not need updating. Groupcoin sits between Devcoin (2012-01-07) and Huntercoin (2014-01-31) at chronological position 7.
 

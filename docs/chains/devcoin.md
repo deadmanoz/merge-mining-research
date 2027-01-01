@@ -5,7 +5,7 @@
 | Ticker | DVC |
 | AuxPoW activation | 2012-01-07 (DVC height 25,000, BTC height ~161,000) |
 | Network status | Active (small but functional P2P network; `seed01.devcoin.org` live) |
-| Chronological position | 6 of 27 (after namecoin, geistgeld, i0coin, ixcoin, coiledcoin) |
+| Chronological position | 6 of 28 (after namecoin, geistgeld, i0coin, ixcoin, coiledcoin) |
 | In Stifter et al. 2018 baseline | **Yes** (one of the paper's seven measured Bitcoin-parent chains; Table 1) |
 | AuxPoW chain ID | 4 |
 | Block time | 10 minutes (≈ 1:1 with BTC) |
@@ -28,7 +28,7 @@ Devcoin was the sixth Namecoin-family SHA-256d AuxPoW chain by merged-mining act
 - **Pre-AuxPoW** (DVC 0 → 24,999): solo SHA-256 mining, no embedded BTC parent headers.
 - **BIP34 transition**: before height 224,413, height is resolved from the active-chain parent without enforcing a coinbase prefix. From 224,413 through 227,930, the prefix is required for version 2 or newer blocks while version 1 remains valid. From 227,931 it is required for every valid block.
 - **Publication gate**: the committed CSV persists expected `nBits`, median-time-past, historical minimum-version, coinbase scriptSig length, and BIP34 verdicts. Seventeen historical candidates are excluded: 13 for BIP34 height, two post-BIP66 version 2 headers, one 103-byte coinbase scriptSig, and the externally verified coinbase overpayment at 197,438, leaving 467 public rows. Passing this gate is not full Bitcoin block validation; see the [data validity contract](../data-validity.md).
-- **Current audit**: on 20 July 2026, all 468 accepted direct rows were replayed against Bitcoin Core tip 958,882 and passed every available header-context check. This was not a full-block consensus replay.
+- **Current audit**: on 20 July 2026, all 468 then-accepted direct rows were replayed against Bitcoin Core tip 958,882 and passed every available header-context check (subsequent removal of the body-invalid 197,438 coinbase overpayment leaves 467 accepted rows). This was not a full-block consensus replay.
 - **Coinbase output noise**: `coinbase_outputs` is a `|`-delimited list of
   payout entries; the loader preserves them in recipient form for future
   attribution work. The current public loader does not identify a pool.

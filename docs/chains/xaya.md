@@ -5,7 +5,7 @@
 | Ticker | CHI |
 | AuxPoW activation | 2018-07-13 (chain genesis; SHA256D-AuxPoW accepted from genesis, although the genesis block itself is NEOSCRYPT) |
 | Network status | Dead. The legacy Xaya Core P2P network is fully down (DNS seeds removed, fixed seeds unreachable; see `node-infra/xaya/peers.list`), and the CHI to WCHI migration (announced 2025-09-12, snapshot taken at Xaya Core block height 7,300,000 on 26 Oct 2025) wound the chain down. Current recovery uses the native dump supplied by Daniel Kraft; the earlier open `blocks.zip` snapshot is historical provenance. |
-| Chronological position | 19 of 27 (after namecoin, geistgeld, i0coin, ixcoin, coiledcoin, devcoin, groupcoin, huntercoin, unobtanium, crown, myriadcoin, SixEleven, argentum, terracoin, emercoin, rsk, doichain, bitmark; before elastos) |
+| Chronological position | 19 of 28 (after namecoin, geistgeld, i0coin, ixcoin, coiledcoin, devcoin, groupcoin, huntercoin, unobtanium, crown, myriadcoin, SixEleven, argentum, terracoin, emercoin, rsk, doichain, bitmark; before elastos) |
 | In Stifter et al. 2018 baseline | **No** (not among the paper's seven measured chains; Xaya launched 2018-07-13, just after the paper's mid-2018 data cutoff) |
 | AuxPoW chain ID | `1829` (`0x0725`); no `fStrictChainId` flag (the AuxPoW parent is a plain Bitcoin `CPureBlockHeader` that carries no chain ID) |
 | Algorithms | Dual-algo: NEOSCRYPT (CPU/GPU, solo-mined) or SHA256D (merge-mined with Bitcoin). The source enforces "SHA256D must be merge-mined" and "NEOSCRYPT must not", so SHA256D block <=> carries a Bitcoin-parent `CAuxPow`. Only the SHA256D branch is in scope. |
@@ -17,9 +17,10 @@
 
 Xaya (CHI) is Daniel Kraft's blockchain-gaming platform and the successor to Huntercoin, built on a `namecoin-29.x` (Bitcoin Core 29.x lineage) base with Kraft's own Namecoin-style AuxPoW. It is the **19th chain by AuxPoW-activation date**, slotting between Bitmark (2018-06-07) and Elastos (2018-08-26). In the earlier snapshot, 26.7% of the 6.34M scanned blocks carry a SHA256D merge-mining parent, yielding 38,483 self-target-PoW-valid candidates. That recovery was node-less: the legacy P2P network is dead, and Xaya served a raw `xayad` `blocks/` directory as a single `blocks.zip`.
 
-The 2026-06-24 refresh recovered **40 accepted direct-stale candidates**,
-reclassifying six previously canonical headers as stale. The original 34 rows
-remain a strict subset of that refresh. A historical private attribution pass
+The October 2026 Kraft native dump recovery yields **42 accepted direct-stale
+candidates** spanning BTC heights **547,182 to 910,525** (building on the
+2026-06-24 CDN snapshot refresh of 40 candidates across `547,182 to 853,120`,
+which had reclassified six previously canonical headers as stale). A historical private attribution pass
 was F2Pool-dominated, but the public pipeline does not reproduce that label
 distribution. Cross-chain overlap does not, by itself, establish a shared miner
 population.

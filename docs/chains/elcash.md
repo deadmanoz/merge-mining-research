@@ -5,7 +5,7 @@
 | Ticker | ELCASH |
 | AuxPoW activation | 2020-12-20 (fresh genesis, nTime 1608451200; AuxPoW permitted from height 1 - see §2 quirks) |
 | Network status | Zombie: still producing merge-mined blocks on schedule, but real Bitcoin-difficulty block wins ceased November 2024 |
-| Chronological position | 24 of 27 (after Bitcoin Vault, before ROD) |
+| Chronological position | 24 of 28 (after Bitcoin Vault, before ROD) |
 | In Stifter et al. 2018 baseline | **No** (not among the paper's seven measured chains; 2020 launch, after the paper's mid-2018 data cutoff) |
 | AuxPoW chain ID | `8503` (`0x2137`), strict (`consensus.fStrictChainId = true`) |
 | Block time | 600 s (Bitcoin-identical 10-minute target, `nPowTargetSpacing = 10 * 60`) |
@@ -172,7 +172,8 @@ Current upstream overlap and chronological allocation are in the [novelty report
 - `data/validated-stales/elcash_validated_stales.csv` - 3 VALID direct-stale
   rows (loader input; committed) in the 16-column historical child-header
   schema. The normal source rerun populated `coinbase_outputs` with the parent
-  transaction's output scripts and values.
+  transaction's exact output scripts (payout address plus full SegWit
+  `OP_RETURN` commitment bytes, without satoshi amounts).
 - [Novelty report](../../results/novelty.md).
 - `results/monitor-evidence/elcash_monitor_evidence.csv` - 2,426 canonical and
   3 accepted stale rows.
@@ -201,10 +202,10 @@ Current upstream overlap and chronological allocation are in the [novelty report
 **Remaining work.**
 
 - **Attribution of the two untagged stales** (shared with Bitcoin Vault's
-  remaining-work item): coinbase-output address matching may resolve the
-  `7296cd10` pool. ELCASH adds no extra coinbase evidence (the scriptSigs
-  are identical to Bitcoin Vault's) but its independent observation confirms
-  the multi-child aggregation.
+  remaining-work item): coinbase-output address matching (`35y82tEPDa2wm6tzkEacMG8GPPW7zbMj83`)
+  may resolve the `7296cd10` pool. While the `scriptSig`s match Bitcoin Vault's,
+  ELCASH's exact SegWit `OP_RETURN` output bytes refine Bitcoin Vault's partial
+  output records on all three shared stales.
 
 ## 5. Integration history
 

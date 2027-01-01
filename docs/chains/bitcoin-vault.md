@@ -5,7 +5,7 @@
 | Ticker | BTCV |
 | AuxPoW activation | 2020-11-17 (BTCV mainnet block h=58,420, `consensus.nAuxpowStartHeight=58420`) |
 | Network status | **Dormant** (chain tip stalled at h=228,360 since 2024-03-10 03:54:40 UTC; repo last commit 2024-02-19 v2.6.0) |
-| Chronological position | 23 of 27 (after namecoin, geistgeld, i0coin, ixcoin, coiledcoin, devcoin, groupcoin, huntercoin, unobtanium, crown, myriadcoin, SixEleven, argentum, terracoin, emercoin, rsk, doichain, bitmark, xaya, elastos, syscoin, hathor; before Electric Cash) |
+| Chronological position | 23 of 28 (after namecoin, geistgeld, i0coin, ixcoin, coiledcoin, devcoin, groupcoin, huntercoin, unobtanium, crown, myriadcoin, SixEleven, argentum, terracoin, emercoin, rsk, doichain, bitmark, xaya, elastos, syscoin, hathor; before Electric Cash) |
 | In Stifter et al. 2018 baseline | **No** (not among the paper's seven measured chains; 2020-11-17 launch post-dates the paper's mid-2018 data cutoff) |
 | AuxPoW chain ID | `1638` (`0x0666`), strict (`fStrictChainId=true`). **Do not confuse with Emercoin's `666` decimal (`0x029A` hex)** - different by an order of magnitude despite visual similarity when written as just "666". |
 | Block time | 600 s (Bitcoin-identical 10-minute target) |
@@ -152,5 +152,5 @@ Historical label distribution across the 9 accepted candidates: KnoxPool 1, BTCP
 **Remaining work.**
 
 - **Weak-share pattern research**. The 167,364 weak-share parents are the largest source of "pool aggregation policy" data the project has. Worth investigating in detail which Binance-aggregated chains share BTCV's merkle root slots (`vChainMerkleBranch_len` of 1–4) and how that population evolves through 2021–2024. Could feed back into RSK / Hathor analyses where similar Binance aggregation is in play.
-- **Future attribution for the 2 historically unidentified stales** (h=688,349 and h=693,118). The scriptSig did not yield a printable pool tag. Revisit them through coinbase-output address matching when the pool-attribution phase is designed. Electric Cash's validated set carries the same two parent headers with identical scriptSigs (shared merge-mining nonce `7296cd10`), so its observation confirms multi-child aggregation but adds no new coinbase evidence.
+- **Future attribution for the 2 historically unidentified stales** (h=688,349 and h=693,118). The scriptSig did not yield a printable pool tag. Revisit them through coinbase-output address matching (`35y82tEPDa2wm6tzkEacMG8GPPW7zbMj83`) as registry coverage grows. Electric Cash's validated set carries the same parent headers with identical scriptSigs (shared merge-mining nonce `7296cd10`) and additionally supplies the full SegWit `OP_RETURN` script bytes that refine Bitcoin Vault's partial output claims on all three shared stales.
 - **Tip-stall confirmation**. The chain has not produced a new block since 2024-03-10 per Blockbook. Worth a one-off probe in 6 months to confirm the chain is genuinely dead (not just explorer-backend-stalled). If new blocks appear, extend the extract range and re-run; otherwise leave the BTCV row as Dormant in the catalogue and close out the chain.
