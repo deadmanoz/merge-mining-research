@@ -32,6 +32,11 @@ jobs:
       - name: Format check
         run: ruff format --check .
 
+      - name: Leak check tracked files
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq just
+          just check-leaks
+
   unit:
     runs-on: ubuntu-latest
     strategy:
