@@ -11,8 +11,6 @@ import struct
 import sys
 import tempfile
 import time
-from collections.abc import Generator
-from functools import lru_cache
 from pathlib import Path
 
 # The CAuxPow deserialiser, parent-header parsing, nBits/difficulty maths, and
@@ -27,6 +25,13 @@ from stale_blocks_analysis.auxpow_chainid import (  # noqa: E402
     hash_from_header_bytes,
     hash_to_display_hex,
 )
+from stale_blocks_analysis.auxpow_chainid_sidecar import (  # noqa: E402
+    BLKDAT_CHAINS as CHAINS,
+    block_data_files,
+    chain_scope_rejection,
+    child_chain_id,
+    iter_blocks_from_file,
+)
 from stale_blocks_analysis.auxpow_parse import (  # noqa: E402
     VERSION_AUXPOW,
     hash_meets_btc_difficulty,
@@ -36,174 +41,6 @@ from stale_blocks_analysis.auxpow_parse import (  # noqa: E402
     read_auxpow,
 )
 from stale_blocks_analysis.bitcoin_binary import format_outputs_canonical  # noqa: E402
-
-
-# ---------------------------------------------------------------------------
-# Chain configurations
-# ---------------------------------------------------------------------------
-
-CHAINS = {
-    "i0coin": {
-        "magic": bytes([0xF1, 0xB2, 0xB3, 0xD4]),
-        "auxpow_start": 160_000,
-        "chain_id": 2,
-        "name": "i0coin",
-    },
-    "ixcoin": {
-        "magic": bytes([0xF1, 0xBA, 0xB6, 0xDB]),
-        "auxpow_start": 45_001,
-        "chain_id": 3,
-        "name": "ixcoin",
-    },
-    "devcoin": {
-        "magic": bytes([0xC0, 0xDB, 0xF1, 0xFD]),  # placeholder — verify before use
-        "auxpow_start": 25_000,
-        "chain_id": 4,
-        "name": "Devcoin",
-    },
-    "namecoin": {
-        "magic": bytes([0xF9, 0xBE, 0xB4, 0xFE]),
-        "auxpow_start": 19_200,
-        "chain_id": 1,
-        "name": "Namecoin",
-        "enforce_chain_id": True,
-    },
-    "coiledcoin": {
-        "magic": bytes(
-            [0x92, 0xD5, 0xA8, 0x8C]
-        ),  # verified against blk0001.dat 2026-04-24
-        "auxpow_start": 0,  # GetAuxPowStartBlock returns 0 — AuxPoW accepted from genesis+1
-        "chain_id": 16,  # collides with Syscoin's chain ID but independent at runtime
-        "name": "CoiledCoin",
-    },
-    "lyncoin": {
-        "magic": bytes.fromhex("52030e2f"),
-        "auxpow_start": 0,
-        "auxpow_end": 260_499,
-        "chain_id": 0x0B0D,
-        "name": "Lyncoin",
-        "enforce_chain_id": True,
-        # Height 260,500 switches to the incompatible Flex encoding. The
-        # child-header version flag lets us reject those blocks without a
-        # consensus-height lookup.
-        "excluded_version_mask": 0x8000,
-    },
-    "sixeleven": {
-        "magic": bytes.fromhex("f9beb611"),
-        "auxpow_start": 19_200,
-        "chain_id": 1,
-        "name": "SixEleven",
-        "enforce_chain_id": True,
-    },
-    "doichain": {
-        "magic": bytes.fromhex("f8b2b2ff"),
-        "auxpow_start": 1,
-        "chain_id": 2,
-        "name": "Doichain",
-    },
-    "blast": {
-        "magic": bytes.fromhex("b3c4fda2"),
-        "auxpow_start": 1,
-        # BLAST consensus accepts either value at every height. Height 796,000
-        # controls only which value the bundled miner stamps into new blocks.
-        "chain_ids": (0x1940, 0x00A4),
-        "name": "BLAST",
-        "enforce_chain_id": True,
-    },
-}
-
-
-# ---------------------------------------------------------------------------
-# Coinbase BIP34 height (kept local: stricter gate than the shared helper)
-# ---------------------------------------------------------------------------
-
-# ---------------------------------------------------------------------------
-# blk*.dat file iteration
-# ---------------------------------------------------------------------------
-
-
-def block_data_files(blocks_dir: Path) -> list[Path]:
-    """Return numbered blkNNNN.dat files, excluding legacy blkindex.dat."""
-    return sorted(
-        path for path in blocks_dir.glob("blk*.dat") if path.name[3:-4].isdigit()
-    )
-
-
-@lru_cache(maxsize=256)
-def _xor_translate_table(key_byte: int) -> bytes:
-    """Return the 256-byte XOR-with-``key_byte`` lookup table for ``bytes.translate``, cached per key byte."""
-    return bytes(b ^ key_byte for b in range(256))
-
-
-def _deobfuscate(data: bytes, xor_key: bytes) -> bytes:
-    """XOR-deobfuscate blk*.dat contents (Bitcoin Core >=28 / Namecoin Core 28).
-
-    The key (typically 8 bytes, read from blocks/xor.dat) is applied cyclically
-    starting at file offset 0. For empty keys this is a no-op.
-    """
-    if not xor_key:
-        return data
-    klen = len(xor_key)
-    out = bytearray(data)
-    for offset, key_byte in enumerate(xor_key):
-        out[offset::klen] = out[offset::klen].translate(_xor_translate_table(key_byte))
-    return bytes(out)
-
-
-def iter_blocks_from_file(
-    filepath: Path,
-    magic: bytes,
-    xor_key: bytes = b"",
-) -> "Generator[tuple[int, bytes], None, None]":
-    """Yield (block_offset, block_data) from a blk*.dat file."""
-    data = filepath.read_bytes()
-    if xor_key:
-        data = _deobfuscate(data, xor_key)
-    pos = 0
-    size = len(data)
-
-    while pos < size - 8:
-        # Find the next magic bytes
-        m = data[pos : pos + 4]
-        if m != magic:
-            # Scan forward for magic (handles padding / corruption)
-            next_pos = data.find(magic, pos)
-            if next_pos == -1:
-                break
-            pos = next_pos
-            m = data[pos : pos + 4]
-
-        block_size = struct.unpack_from("<I", data, pos + 4)[0]
-        if block_size == 0 or pos + 8 + block_size > size:
-            raise ValueError(
-                f"{filepath}: invalid block size {block_size} at offset {pos} "
-                f"for {size}-byte file"
-            )
-
-        block_data = data[pos + 8 : pos + 8 + block_size]
-        yield pos, block_data
-        pos += 8 + block_size
-
-
-def child_chain_id(version: int) -> int:
-    """Return the 16-bit AuxPoW chain ID encoded in a block version."""
-    return (version >> 16) & 0xFFFF
-
-
-def chain_scope_rejection(child_version: int, chain_config: dict) -> str | None:
-    """Return why a version is outside this extractor's chain scope."""
-    if chain_config.get("enforce_chain_id"):
-        allowed_chain_ids = chain_config.get("chain_ids")
-        if allowed_chain_ids is None:
-            allowed_chain_ids = (chain_config["chain_id"],)
-        if child_chain_id(child_version) not in allowed_chain_ids:
-            return "chain_id_mismatch"
-
-    excluded_mask = chain_config.get("excluded_version_mask", 0)
-    if excluded_mask and child_version & excluded_mask:
-        return "excluded_version"
-
-    return None
 
 
 def parse_block(block_data: bytes) -> dict | None:

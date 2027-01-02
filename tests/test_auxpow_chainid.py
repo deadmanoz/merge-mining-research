@@ -10,11 +10,22 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "src"))
 sys.path.insert(0, str(REPO_ROOT / "scripts" / "reports"))
+sys.path.insert(0, str(REPO_ROOT / "scripts" / "extract"))
 
-from emit_auxpow_chainid_sidecar import (  # noqa: E402
+from emit_auxpow_chainid_sidecar import main as sidecar_cli_wrapper_main  # noqa: E402
+from extract_auxpow_from_blkdat import (  # noqa: E402
+    CHAINS as BLKDAT_CHAINS,
+    block_data_files,
+    chain_scope_rejection,
+    child_chain_id,
+    parse_block,
+    provisional_child_fields,
+)
+from stale_blocks_analysis.auxpow_chainid_sidecar import (  # noqa: E402
     CAUXPOW_PARSE_ERRORS,
     FIELDNAMES as SIDECAR_FIELDNAMES,
     SIDECAR_ADAPTERS,
+    _deobfuscate,
     _new_stats as _new_sidecar_stats,
     build_arg_parser as build_sidecar_parser,
     decode_elastos_block_for_sidecar,
@@ -27,15 +38,6 @@ from emit_auxpow_chainid_sidecar import (  # noqa: E402
     parse_auxpow_tail_for_sidecar,
     resolve_rpc_credentials,
     write_sidecar_rows,
-)
-from extract_auxpow_from_blkdat import (  # noqa: E402
-    CHAINS as BLKDAT_CHAINS,
-    _deobfuscate,
-    block_data_files,
-    chain_scope_rejection,
-    child_chain_id,
-    parse_block,
-    provisional_child_fields,
 )
 
 from stale_blocks_analysis.auxpow_chainid import (  # noqa: E402
@@ -1411,3 +1413,39 @@ def test_resume_checkpoint_survives_interruption_truncates_tail_and_rejects_mism
     assert not ckpt_path.exists()
     with pytest.raises(SystemExit, match="non-empty CSV has no checkpoint"):
         emit_sidecar(resume_args, rpc=rpc)
+
+    # Fresh --resume must persist the initial header checkpoint BEFORE consuming
+    # the row iterator, so SIGKILL/OOM during the first batch remains resumable.
+    first_batch_csv = tmp_path / "first_batch_sigkill.csv"
+    first_batch_ckpt = tmp_path / "first_batch_sigkill.csv.resume.json"
+    observed_before_first_item: dict[str, object] = {}
+
+    def _rows_checking_initial_ckpt():
+        observed_before_first_item["ckpt_exists"] = first_batch_ckpt.is_file()
+        observed_before_first_item["ckpt_data"] = _json.loads(
+            first_batch_ckpt.read_text(encoding="utf-8")
+        )
+        observed_before_first_item["csv_size"] = first_batch_csv.stat().st_size
+        if False:  # pragma: no cover
+            yield
+
+    write_sidecar_rows(
+        first_batch_csv,
+        _rows_checking_initial_ckpt(),
+        stats=_new_sidecar_stats(),
+        chain_key="fractal",
+        resume=True,
+        base_start=50,
+        initial_next_height=50,
+    )
+    assert observed_before_first_item["ckpt_exists"] is True
+    assert observed_before_first_item["ckpt_data"] == {
+        "chain": "fractal",
+        "start_height": 50,
+        "btc_difficulty_only": False,
+        "census_db": None,
+        "next_height": 50,
+        "failed_heights": [],
+        "csv_bytes": observed_before_first_item["csv_size"],
+    }
+    assert sidecar_cli_wrapper_main is sidecar_main
