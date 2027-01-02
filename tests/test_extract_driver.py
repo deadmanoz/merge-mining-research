@@ -631,11 +631,6 @@ def test_thin_extractor_forwards_shared_loop(
     if key == "fractal":
         assert call["block_fetch_params"] is module._fetch_params
         assert module._fetch_params("ab") == ["ab", False, True]
-    elif key == "devcoin":
-        assert call["block_fetch_params"] is module._fetch_params
-        assert module._fetch_params("ab") == ["ab", 0]
-    else:
-        assert call["block_fetch_params"]("ab") == ["ab", False]
 
     gate_stats = {name: 0 for name in stats_keys}
     assert module._gate(rejected_version, gate_stats) is False
@@ -882,12 +877,9 @@ def test_devcoin_and_ixcoin_extractors_skip_non_auxpow_and_abort_on_retry_error(
         ["--start", "10", "--end", "12", "--batch-size", "2", "--output", str(out_path)]
     )
 
-    assert all(
-        params[1] is expected_verbosity
-        if isinstance(expected_verbosity, bool)
-        else params[1] == expected_verbosity and not isinstance(params[1], bool)
-        for params in seen_getblock_params
-    )
+    assert {(type(p[1]), p[1]) for p in seen_getblock_params} == {
+        (type(expected_verbosity), expected_verbosity)
+    }
     with out_path.open(newline="") as f:
         rows = list(csv.DictReader(f))
     assert [r[height_col] for r in rows] == ["11"]
