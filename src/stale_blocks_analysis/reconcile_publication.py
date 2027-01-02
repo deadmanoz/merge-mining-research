@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 from collections import Counter, defaultdict
@@ -348,13 +349,37 @@ def _default_leak_tokens_paths() -> tuple[Path, ...]:
     return (direct,)
 
 
+def _posix_ere_matches(pattern: str, label: str, *, line_number: int) -> bool:
+    """Evaluate one .leak-tokens line with POSIX extended-regex semantics (grep -E)."""
+    try:
+        completed = subprocess.run(
+            ["grep", "-E", "-q", "-e", pattern],
+            input=f"{label}\n",
+            text=True,
+            capture_output=True,
+            env={**os.environ, "LC_ALL": "C"},
+            check=False,
+        )
+    except OSError:
+        raise ValueError(
+            "unable to run POSIX extended-regex matcher for .leak-tokens"
+        ) from None
+    if completed.returncode == 0:
+        return True
+    if completed.returncode == 1:
+        return False
+    raise ValueError(
+        f"invalid private-infrastructure leak-token regex at line {line_number}"
+    ) from None
+
+
 def validate_publication_rpc_source_label(
     label: str,
     *,
     leak_tokens_path: Path | None = None,
 ) -> None:
     """Reject publication RPC labels matching check-leaks or .leak-tokens."""
-    if _LEAK_BASELINE_RE.search(label):
+    if "\n" in label or "\r" in label or _LEAK_BASELINE_RE.search(label):
         raise ValueError(_DISALLOWED_RPC_SOURCE_LABEL_MSG)
     candidates = (
         (leak_tokens_path,)
@@ -375,14 +400,7 @@ def validate_publication_rpc_source_label(
         for line_number, line in enumerate(raw.splitlines(), start=1):
             if not line.strip() or line.lstrip().startswith("#"):
                 continue
-            try:
-                pattern = re.compile(line)
-            except re.error:
-                raise ValueError(
-                    "invalid private-infrastructure leak-token regex at line "
-                    f"{line_number}"
-                ) from None
-            if pattern.search(label):
+            if _posix_ere_matches(line, label, line_number=line_number):
                 raise ValueError(_DISALLOWED_RPC_SOURCE_LABEL_MSG)
 
 

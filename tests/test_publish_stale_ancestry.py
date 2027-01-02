@@ -525,3 +525,31 @@ def test_ancestry_cli_enforces_leak_tokens_on_publication_only(
     partial_err = capsys.readouterr().err
     assert "reached-discovery-gate" in partial_err
     assert "disallowed private-infrastructure token" not in partial_err
+
+
+def test_validate_publication_rpc_source_label_posix_ere_semantics(
+    tmp_path: Path,
+) -> None:
+    tokens = tmp_path / ".leak-tokens"
+    tokens.write_text(
+        "internal-box-[[:digit:]]+\n[[:upper:]]+-gateway\n-rack-[[:alnum:]]+\n",
+        encoding="utf-8",
+    )
+    for rejected in (
+        "internal-box-02",
+        "CORP-gateway",
+        "dc-rack-a9",
+        "core-reference\ninternal-box-02",
+    ):
+        with pytest.raises(ValueError) as exc_info:
+            reconcile_publication.validate_publication_rpc_source_label(
+                rejected, leak_tokens_path=tokens
+            )
+        assert "disallowed private-infrastructure token" in str(exc_info.value)
+        assert rejected.splitlines()[0] not in str(exc_info.value) or (
+            rejected.startswith("core-reference")
+        )
+
+    reconcile_publication.validate_publication_rpc_source_label(
+        "core-reference", leak_tokens_path=tokens
+    )
