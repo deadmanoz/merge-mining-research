@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Iterable
 
 from .auxpow_registry import AuxPoWChain, CHAINS
@@ -134,11 +134,24 @@ def candidate_chains_for_residue(
     branch_len: int,
     registry: Iterable[AuxPoWChain] = CHAINS,
 ) -> tuple[AuxPoWChain, ...]:
-    """Chains congruent to ``residue``. Several chains can share one residue."""
+    """Chains congruent to ``residue``. Several chains can share one residue.
+
+    When a chain rotated consensus chain IDs across its lifetime (recorded in
+    ``historical_chain_ids``), it matches on any era's ID and reports the
+    matching ``chain_id`` while emitting at most one entry per ``slug``.
+    """
     modulus = 1 << branch_len
     if residue < 0 or residue >= modulus:
         raise ValueError("residue must be in [0, 2^branch_len)")
-    return tuple(chain for chain in registry if chain.chain_id % modulus == residue)
+    matched: list[AuxPoWChain] = []
+    for chain in registry:
+        for cid in (chain.chain_id, *chain.historical_chain_ids):
+            if cid % modulus == residue:
+                matched.append(
+                    chain if cid == chain.chain_id else replace(chain, chain_id=cid)
+                )
+                break
+    return tuple(matched)
 
 
 def fold_merkle_branch(

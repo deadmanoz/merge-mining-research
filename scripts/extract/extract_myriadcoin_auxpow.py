@@ -8,17 +8,18 @@ import os
 import sys
 
 from stale_blocks_analysis import extract_driver
+from stale_blocks_analysis.auxpow_parse import VERSION_AUXPOW
 from stale_blocks_analysis.child_rpc import RpcClient
-from stale_blocks_analysis.config import CHAIN_SPECS
+from stale_blocks_analysis.config import (
+    BLOCK_VERSION_ALGO_MASK as BLOCK_VERSION_ALGO,
+    CHAIN_SPECS,
+    MYRIADCOIN_ALGO_SHA256D as ALGO_SHA256D,
+)
 
 # --- Configuration ---
 RPC_URL = os.environ.get("XMY_RPC_URL", "http://127.0.0.1:10889")
 RPC_USER = os.environ.get("XMY_RPC_USER", "myriadcoin")
 RPC_PASS = os.environ.get("XMY_RPC_PASS", "")
-
-VERSION_AUXPOW = 1 << 8
-BLOCK_VERSION_ALGO = 7 << 9  # 3-bit algo field at nVersion[9:12]
-ALGO_SHA256D = 0
 
 _SPEC = CHAIN_SPECS["myriadcoin"]
 _STATS_KEYS = (

@@ -28,21 +28,34 @@ def load_local_rpc_env() -> None:
     _LOADED = True
 
 
-def rpc_auth_from_env(prefix: str) -> tuple[str, str]:
-    """Return RPC auth from PREFIX_RPC_* env vars or PREFIX_RPC_COOKIEFILE."""
+def rpc_auth_from_env(
+    prefix: str,
+    *,
+    default_user: str | None = None,
+) -> tuple[str, str]:
+    """Return RPC auth from PREFIX_RPC_* env vars or PREFIX_RPC_COOKIE(FILE)."""
     load_local_rpc_env()
-    user = os.environ.get(f"{prefix}_RPC_USER")
+    user = os.environ.get(f"{prefix}_RPC_USER") or default_user
     password = os.environ.get(f"{prefix}_RPC_PASSWORD") or os.environ.get(
         f"{prefix}_RPC_PASS"
     )
     if user and password:
         return user, password
+    if password and not user:
+        raise RuntimeError(
+            f"{prefix}_RPC_PASSWORD/{prefix}_RPC_PASS is set without {prefix}_RPC_USER"
+        )
 
-    cookie_file = os.environ.get(f"{prefix}_RPC_COOKIEFILE")
+    cookie_var = (
+        f"{prefix}_RPC_COOKIEFILE"
+        if os.environ.get(f"{prefix}_RPC_COOKIEFILE")
+        else f"{prefix}_RPC_COOKIE"
+    )
+    cookie_file = os.environ.get(cookie_var)
     if cookie_file:
-        raw = Path(cookie_file).read_text().strip()
+        raw = Path(cookie_file).expanduser().read_text(encoding="utf-8").strip()
         if ":" not in raw:
-            raise RuntimeError(f"{prefix}_RPC_COOKIEFILE must contain user:password")
+            raise RuntimeError(f"{cookie_var} must contain user:password")
         cookie_user, cookie_password = raw.split(":", 1)
         return cookie_user, cookie_password
 

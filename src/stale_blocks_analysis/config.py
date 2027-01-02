@@ -800,3 +800,101 @@ CHAIN_SPECS: dict[str, ChainSpec] = {
         validated_csv=FRACTAL_CSV,
     ),
 }
+
+# Shared child-chain AuxPoW version masks, consensus chain IDs, and framing
+# constants consumed across extractors and ``auxpow_chainid_sidecar``.
+BLOCK_VERSION_ALGO_MASK = 7 << 9
+VERSIONBITS_PAYLOAD_MASK = 0x1FFFFFFF
+MYRIADCOIN_ALGO_SHA256D = 0
+MYRIADCOIN_NETWORK_MAGIC = bytes.fromhex("af4576ee")
+ARGENTUM_VERSION_SHA256D = 1 << 9
+ARGENTUM_NETWORK_MAGIC = bytes.fromhex("fbc1b8dc")
+BITMARK_ALGO_SHA256D = 1
+BITMARK_AUXPOW_CHAIN_ID = 91
+BITMARK_NETWORK_MAGIC = bytes.fromhex("f9beb4d9")
+UNOBTANIUM_NETWORK_MAGIC = bytes.fromhex("03d5b503")
+TERRACOIN_AUXPOW_CHAIN_ID = 50
+TERRACOIN_NETWORK_MAGIC = bytes.fromhex("42babe56")
+EMERCOIN_AUXPOW_CHAIN_ID = 666
+BLAST_LAUNCH_CHAIN_ID = 0x1940
+BLAST_ROTATED_CHAIN_ID = 0x00A4
+FRACTAL_AUXPOW_CHAIN_ID = 0x2024
+ELCASH_AUXPOW_CHAIN_ID = 0x2137
+ELCASH_NETWORK_MAGIC = bytes.fromhex("656c636d")
+SYSCOIN_LEGACY_CHAIN_ID = 0x1000
+SYSCOIN_CURRENT_CHAIN_ID = 0x0010
+DUMMY_PARENT_BITS = frozenset({0, 0x7FFFFFFF})
+
+BLOCKBOOK_BASE = "https://btcvexplorer.com"
+BTCV_START_HEIGHT = 58_420
+BTCV_TIP_HEIGHT = 228_360
+BLOCKBOOK_USER_AGENT = "merge-mining-research/bitcoin-vault-extractor"
+FAKE_AUXPOW_PREFORK_BLOCKS: set[str] = {
+    "00000000000000002027ff541d87aa8c8f86b6c9a0d382e64317fd0759a3e059",
+    "00000000000000001f681336cb01354a5f61116fd7441822b4dfa43ee000ecc2",
+    "0000000000000000297cdc35b437991e391665d027bde8e3e67bfa3cb4364911",
+    "00000000000000000491ee8ac245c4cc31e64ee1e5d00ae9b0d258c17dd97ad1",
+}
+
+BLKDAT_CHAINS: dict[str, dict[str, object]] = {
+    "i0coin": {
+        "magic": bytes([0xF1, 0xB2, 0xB3, 0xD4]),
+        "auxpow_start": 160_000,
+        "chain_id": 2,
+        "name": "i0coin",
+    },
+    "ixcoin": {
+        "magic": bytes([0xF1, 0xBA, 0xB6, 0xDB]),
+        "auxpow_start": 45_001,
+        "chain_id": 3,
+        "name": "ixcoin",
+    },
+    "devcoin": {
+        "magic": bytes([0xC0, 0xDB, 0xF1, 0xFD]),
+        "auxpow_start": 25_000,
+        "chain_id": 4,
+        "name": "Devcoin",
+    },
+    "namecoin": {
+        "magic": bytes([0xF9, 0xBE, 0xB4, 0xFE]),
+        "auxpow_start": 19_200,
+        "chain_id": 1,
+        "name": "Namecoin",
+        "enforce_chain_id": True,
+    },
+    "coiledcoin": {
+        "magic": bytes([0x92, 0xD5, 0xA8, 0x8C]),
+        "auxpow_start": 0,
+        "chain_id": 16,
+        "name": "CoiledCoin",
+    },
+    "lyncoin": {
+        "magic": bytes.fromhex("52030e2f"),
+        "auxpow_start": 0,
+        "auxpow_end": 260_499,
+        "chain_id": 0x0B0D,
+        "name": "Lyncoin",
+        "enforce_chain_id": True,
+        "excluded_version_mask": 0x8000,
+    },
+    "sixeleven": {
+        "magic": bytes.fromhex("f9beb611"),
+        "auxpow_start": 19_200,
+        "chain_id": 1,
+        "name": "SixEleven",
+        "enforce_chain_id": True,
+    },
+    "doichain": {
+        "magic": bytes.fromhex("f8b2b2ff"),
+        "auxpow_start": 1,
+        "chain_id": 2,
+        "name": "Doichain",
+    },
+    "blast": {
+        "magic": bytes.fromhex("b3c4fda2"),
+        "auxpow_start": 1,
+        "chain_ids": (BLAST_LAUNCH_CHAIN_ID, BLAST_ROTATED_CHAIN_ID),
+        "name": "BLAST",
+        "enforce_chain_id": True,
+    },
+}

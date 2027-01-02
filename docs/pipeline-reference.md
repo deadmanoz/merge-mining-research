@@ -233,9 +233,12 @@ existing first-failure order need not match native order. Qbit mainnet's
   is `scripts/prep/publish_stale_ancestry.py`. Error blocks are a reviewed,
   canonical data module validated by
   `scripts/analysis/validate_error_blocks.py` and CI. Four population sweeps under `scripts/analysis/`
-  sharing `scripts/analysis/_sweep_common.py`, and
+  sharing `scripts/analysis/_sweep_common.py`,
   `scripts/reports/report_error_blocks_by_chain.py` (per-chain diagnostic
-  views). Thin AuxPoW classification is `scripts/classify/classify_stales.py
+  views), and `scripts/reports/emit_auxpow_chainid_sidecar.py` (thin CLI
+  wrapper over `auxpow_chainid_sidecar.py` for child-side AuxPoW chain-ID LCG
+  inference sidecars across `blk*.dat`, JSON-RPC, Blockbook, and raw-blob
+  child sources). Thin AuxPoW classification is `scripts/classify/classify_stales.py
   --chain <key>` (a `CHAIN_SPECS` row, not a new sibling script). Thin
   raw-hex AuxPoW extractors that already use `run_extraction` keep a short
   wrapper for child-RPC construction and the version gate; CLI lifecycle

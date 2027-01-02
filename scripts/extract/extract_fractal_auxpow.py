@@ -7,8 +7,12 @@ Proof bytes come from ``getblockheader(hash, false, true)``. Chain ID 0x2024 is 
 import os
 
 from stale_blocks_analysis import extract_driver
+from stale_blocks_analysis.auxpow_parse import VERSION_AUXPOW as AUXPOW_FLAG
 from stale_blocks_analysis.child_rpc import RpcClient
-from stale_blocks_analysis.config import CHAIN_SPECS
+from stale_blocks_analysis.config import (
+    CHAIN_SPECS,
+    FRACTAL_AUXPOW_CHAIN_ID as AUXPOW_CHAIN_ID,
+)
 from stale_blocks_analysis.rpc_env import load_local_rpc_env, rpc_auth_from_env
 
 load_local_rpc_env()
@@ -24,8 +28,6 @@ RPC_URL = os.environ.get("FRACTAL_RPC_URL", "http://127.0.0.1:18332")
 # chain ID. The observed mainnet encoding is 0x20240100. Do not test the flag
 # alone: the 0x2026 Indexer class also sets it but serializes CIndexerProof,
 # not CAuxPow.
-AUXPOW_FLAG = 0x100
-AUXPOW_CHAIN_ID = 0x2024
 CHAIN_ID_SHIFT = 16
 
 _SPEC = CHAIN_SPECS["fractal"]

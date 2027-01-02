@@ -24,10 +24,7 @@ Usage:
 
 import argparse
 import csv
-import json
 import time
-import urllib.error
-import urllib.request
 from pathlib import Path
 
 # Shared modules: segwit-aware CAuxPow deserialisation, parent-header parsing,
@@ -36,6 +33,7 @@ from pathlib import Path
 # the consolidated implementation. Chain-specific logic (AuxPoW activation
 # height, the nVersion AuxPoW flag gate, and the FAKE_AUXPOW_PREFORK_BLOCKS
 # skip-set) stays in this script.
+from stale_blocks_analysis.auxpow_chainid_sidecar import BlockbookClient
 from stale_blocks_analysis.auxpow_parse import (
     ChildHeaderValidationError,
     parse_child_header,
@@ -45,28 +43,15 @@ from stale_blocks_analysis.auxpow_parse import (
     standard_auxpow_extraction_columns,
 )
 from stale_blocks_analysis.bitcoin_binary import format_outputs_canonical
+from stale_blocks_analysis.config import (
+    BLOCKBOOK_BASE,
+    BTCV_START_HEIGHT as FIRST_AUXPOW_HEIGHT,
+    BTCV_TIP_HEIGHT as CHAIN_TIP_HEIGHT,
+    FAKE_AUXPOW_PREFORK_BLOCKS,
+)
 from stale_blocks_analysis.extract_driver import validate_append_schema
 
-# --- Configuration ---
-BLOCKBOOK_BASE = "https://btcvexplorer.com"
-FIRST_AUXPOW_HEIGHT = 58420  # consensus.nAuxpowStartHeight per chainparams.cpp L101
-CHAIN_TIP_HEIGHT = (
-    228360  # explorer-reported tip as of 2026-05-16; chain dormant since 2024-03-10
-)
-USER_AGENT = "merge-mining-research/bitcoin-vault-extractor"
-
 CSV_COLUMNS = standard_auxpow_extraction_columns("btcv_height")
-
-# Pre-fork blocks with auxpow version flag but no AuxPoW header
-# (per src/policy/auxpow.h FAKE_AUXPOW_PREFORK_BLOCKS).
-# All four are pre-h=58420 so we never hit them in the post-activation extract range,
-# but list them defensively in case the script is run with --start below 58420.
-FAKE_AUXPOW_PREFORK_BLOCKS = {
-    "00000000000000002027ff541d87aa8c8f86b6c9a0d382e64317fd0759a3e059",
-    "00000000000000001f681336cb01354a5f61116fd7441822b4dfa43ee000ecc2",
-    "0000000000000000297cdc35b437991e391665d027bde8e3e67bfa3cb4364911",
-    "00000000000000000491ee8ac245c4cc31e64ee1e5d00ae9b0d258c17dd97ad1",
-}
 
 
 # ============================================================================
@@ -102,72 +87,6 @@ def parse_btcv_block(hex_str: str, expected_child_hash: str | None = None) -> di
             "parent_block_header": parse_parent_header(auxpow["parent_header_raw"]),
         }
     return out
-
-
-# ============================================================================
-# HTTP layer
-# ============================================================================
-
-
-class BlockbookClient:
-    """Throttled HTTP client using stdlib only — no third-party dependencies.
-
-    NixOS hosts in this fleet don't have `requests` installed and root partitions
-    are tight, so we avoid the venv-on-each-host overhead by sticking to urllib.
-    Connection reuse is the only feature we give up vs `requests.Session`;
-    at 1 req/s that's negligible (~10ms per call) compared to the network RTT.
-    """
-
-    def __init__(self, base: str, rate: float):
-        """Store the Blockbook base URL and minimum seconds between requests."""
-        self.base = base.rstrip("/")
-        self.rate = rate
-        self._last_req = 0.0
-
-    def _throttle(self):
-        """Sleep, if needed, so successive requests are at least ``self.rate`` seconds apart."""
-        now = time.time()
-        wait = self.rate - (now - self._last_req)
-        if wait > 0:
-            time.sleep(wait)
-        self._last_req = time.time()
-
-    def get_json(self, path: str, retries: int = 5):
-        """GET with exponential backoff on 429/5xx and connection errors."""
-        delay = 5
-        last_err = None
-        for attempt in range(retries):
-            self._throttle()
-            req = urllib.request.Request(
-                self.base + path, headers={"User-Agent": USER_AGENT}
-            )
-            try:
-                with urllib.request.urlopen(req, timeout=30) as r:
-                    return json.loads(r.read())
-            except urllib.error.HTTPError as e:
-                if e.code in (429, 500, 502, 503, 504):
-                    last_err = f"HTTP {e.code}"
-                else:
-                    raise RuntimeError(f"HTTP {e.code} for {path}: {e.read()[:200]!r}")
-            except (urllib.error.URLError, TimeoutError, OSError) as e:
-                last_err = str(e)
-            print(
-                f"  [warn] {path}: {last_err} — backing off {delay}s (attempt {attempt + 1}/{retries})",
-                flush=True,
-            )
-            time.sleep(delay)
-            delay = min(delay * 3, 300)
-        raise RuntimeError(f"giving up on {path} after {retries} attempts: {last_err}")
-
-    def get_hash_for_height(self, height: int) -> str:
-        """Resolve a BTCV block hash for ``height`` via the Blockbook v2 API."""
-        d = self.get_json(f"/api/v2/block/{height}?page=1&pageSize=1")
-        return d["hash"]
-
-    def get_raw_block(self, blockhash: str) -> str:
-        """Fetch the full serialised block hex for ``blockhash`` via ``/api/rawblock``."""
-        d = self.get_json(f"/api/rawblock/{blockhash}")
-        return d["hex"]
 
 
 # ============================================================================
