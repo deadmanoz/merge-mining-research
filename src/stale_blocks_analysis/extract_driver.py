@@ -80,20 +80,32 @@ def checked_batch_results(
     if not calls:
         return []
     responses = rpc.batch(calls)
-    if not isinstance(responses, list) or len(responses) != len(calls):
-        got = (
-            len(responses) if isinstance(responses, list) else type(responses).__name__
-        )
+    if not isinstance(responses, list):
         raise RuntimeError(
-            f"{method} batch count mismatch: sent {len(calls)} calls, got {got}"
+            f"{method} batch count mismatch: sent {len(calls)} calls, got {type(responses).__name__}"
         )
-    if any(not isinstance(item, dict) or "id" not in item for item in responses):
+    if any(not isinstance(item, dict) for item in responses):
         raise RuntimeError(f"{method} batch response contains malformed item")
-    expected_ids = sorted(call["id"] for call in calls)
-    if sorted(item["id"] for item in responses) != expected_ids:
+
+    expected_ids = {call["id"] for call in calls}
+    if (
+        len(responses) != len(calls)
+        or any("id" not in item for item in responses)
+        or {item["id"] for item in responses} != expected_ids
+    ):
+        for item in responses:
+            if item.get("error") is not None:
+                raise RuntimeError(f"{method} failed: {item['error']}")
+        if len(responses) != len(calls):
+            raise RuntimeError(
+                f"{method} batch count mismatch: sent {len(calls)} calls, got {len(responses)}"
+            )
+        if any("id" not in item for item in responses):
+            raise RuntimeError(f"{method} batch response contains malformed item")
         raise RuntimeError(
             f"{method} batch response IDs do not match requested call IDs"
         )
+
     ordered = sorted(responses, key=lambda x: x["id"])
     for j, item in enumerate(ordered):
         if item.get("error") is not None:
@@ -102,7 +114,13 @@ def checked_batch_results(
             raise RuntimeError(
                 f"{method} failed at height {start_height + j}: {item['error']}"
             )
-    return [item.get("result") for item in ordered]
+        if "result" not in item:
+            if start_height is None:
+                raise RuntimeError(f"{method} batch response missing result")
+            raise RuntimeError(
+                f"{method} batch response missing result at height {start_height + j}"
+            )
+    return [item["result"] for item in ordered]
 
 
 def fetch_block_hashes(rpc, start: int, end: int) -> list[str]:
@@ -125,8 +143,8 @@ def fetch_block_hashes(rpc, start: int, end: int) -> list[str]:
 def reconcile_height_stats(
     stats: dict, *, start: int, end: int, initial_total: int = 0
 ) -> None:
-    """Require net height tallies across ``stats`` to equal ``end - start``."""
-    expected = end - start
+    """Require net height tallies across ``stats`` to equal ``max(0, end - start)``."""
+    expected = max(0, end - start)
     tallied = sum(stats.values()) - initial_total
     if tallied != expected:
         raise RuntimeError(
@@ -149,14 +167,19 @@ def get_chain_tip(rpc) -> int:
 
 def resume_start(output_path: Path, height_column: str, default_start: int) -> int:
     """One past the last recorded height. A missing file, empty file, or header row returns ``default_start``."""
-    if not output_path.exists():
+    if not output_path.is_file():
         return default_start
-    last = None
-    with open(output_path) as f:
-        for line in f:
-            last = line
-    if last and not last.startswith(height_column):
-        return int(last.split(",", 1)[0]) + 1
+    with output_path.open(newline="") as f:
+        reader = csv.reader(f)
+        header = next(reader, None)
+        if not header:
+            return default_start
+        last_row = None
+        for row in reader:
+            if row:
+                last_row = row
+    if last_row is not None and last_row[0] != height_column:
+        return int(last_row[0]) + 1
     return default_start
 
 
@@ -201,6 +224,8 @@ def run_extraction(
     Append mode requires the existing header to match ``csv_columns``, and net
     height tallies across ``stats`` must reconcile to ``end - start``.
     """
+    if batch_size <= 0:
+        raise ValueError(f"batch_size must be positive, got {batch_size}")
     if process_block is None:
         if gate is None or parse_row is None:
             raise ValueError(
@@ -210,13 +235,13 @@ def run_extraction(
         def _raw_hex_process_block(
             height: int, block_hash: str, hx: object, block_stats: dict
         ) -> dict | None:
-            if not hx:
-                block_stats["skipped_empty"] += 1
-                return None
             if not isinstance(hx, str):
                 raise RuntimeError(
                     f"{block_fetch_method} returned non-string block payload at height {height}: {type(hx).__name__}"
                 )
+            if not hx:
+                block_stats["skipped_empty"] += 1
+                return None
             raw = bytes.fromhex(hx)
             if len(raw) < 80:
                 block_stats["skipped_short"] += 1
@@ -390,17 +415,18 @@ def run_standard_extractor_cli(
 
     start = args.start
     out_path = Path(args.output)
-    if args.resume and out_path.exists():
+    has_existing = args.resume and out_path.is_file() and out_path.stat().st_size > 0
+    if has_existing:
         resumed = resume_start(out_path, spec.height_column, args.start)
         if resumed > args.start:
             start = resumed
             print(f"Resuming from height {start}")
 
-    total = args.end - start
+    total = max(0, args.end - start)
     print(f"{scan_prefix}: {start:,} → {args.end - 1:,} ({total:,} blocks)")
 
     stats = {key: 0 for key in stats_keys}
-    append = args.resume and out_path.exists() and start > args.start
+    append = has_existing
     columns = (
         list(csv_columns)
         if csv_columns is not None

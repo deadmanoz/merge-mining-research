@@ -1065,3 +1065,137 @@ def test_syscoin_extractor_fails_closed_on_rpc_item_errors(
     out_path = tmp_path / f"fail_{failing_method}.csv"
     with pytest.raises(RuntimeError, match=expected_match):
         module.main([*cli_args, "--output", str(out_path)])
+
+
+def test_checked_batch_results_surfaces_null_id_error_and_rejects_missing_result() -> (
+    None
+):
+    class _NullIdErrorRpc:
+        def batch(self, _calls: list) -> list:
+            return [
+                {"id": 0, "result": "aa" * 32, "error": None},
+                {
+                    "id": None,
+                    "result": None,
+                    "error": {"code": -32600, "message": "Invalid Request"},
+                },
+            ]
+
+    with pytest.raises(RuntimeError, match="getblockhash failed.*Invalid Request"):
+        extract_driver.fetch_block_hashes(_NullIdErrorRpc(), 100, 102)
+
+    class _MissingResultRpc:
+        def batch(self, calls: list) -> list:
+            return [{"id": c["id"]} for c in calls]
+
+    with pytest.raises(RuntimeError, match="missing result at height 100"):
+        extract_driver.fetch_block_hashes(_MissingResultRpc(), 100, 101)
+
+
+def test_run_extraction_rejects_null_block_payload_and_handles_empty_past_end_range(
+    tmp_path: Path,
+) -> None:
+    class _NullBlockRpc:
+        def batch(self, calls: list) -> list:
+            if calls[0]["method"] == "getblockhash":
+                return [{"id": c["id"], "result": "aa" * 32} for c in calls]
+            return [{"id": c["id"], "result": None, "error": None} for c in calls]
+
+    out_path = tmp_path / "past_end.csv"
+    existing = ",".join(CSV_COLUMNS) + "\n"
+    out_path.write_text(existing)
+    stats = {
+        "auxpow_blocks": 0,
+        "skipped_empty": 0,
+        "skipped_short": 0,
+        "skipped_gate": 0,
+        "skipped_parse_error": 0,
+    }
+    extract_driver.run_extraction(
+        rpc=_NullBlockRpc(),
+        start=105,
+        end=100,
+        batch_size=1,
+        output_path=out_path,
+        csv_columns=CSV_COLUMNS,
+        gate=_gate,
+        parse_row=_parse_row,
+        stats=stats,
+        append=True,
+    )
+    assert out_path.read_text() == existing
+
+    with pytest.raises(RuntimeError, match="non-string block payload at height 100"):
+        extract_driver.run_extraction(
+            rpc=_NullBlockRpc(),
+            start=100,
+            end=101,
+            batch_size=1,
+            output_path=tmp_path / "null_blk.csv",
+            csv_columns=CSV_COLUMNS,
+            gate=_gate,
+            parse_row=_parse_row,
+            stats=stats,
+            append=False,
+        )
+    assert stats["skipped_empty"] == 0
+
+
+def test_standard_cli_resume_preserves_rows_at_boundary_and_validates_header_only(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    module = _load_extractor("extract_syscoin_auxpow")
+    blocks = {
+        1975: _syscoin_auxpow_block(1975),
+        1976: _syscoin_auxpow_block(1976),
+        1977: _syscoin_auxpow_block(1977),
+    }
+
+    class _SyscoinBoundaryRpc:
+        def batch(self, calls: list) -> list:
+            method = calls[0]["method"]
+            if method == "getblockcount":
+                return [{"id": 0, "result": 1975}]
+            if method == "getblockhash":
+                return [
+                    {"id": c["id"], "result": f"{c['params'][0]:064x}"} for c in calls
+                ]
+            return [
+                {"id": c["id"], "result": blocks[int(c["params"][0], 16)]}
+                for c in calls
+            ]
+
+    monkeypatch.setattr(module, "rpc", lambda: _SyscoinBoundaryRpc())
+    out_path = tmp_path / "boundary.csv"
+    module.main(["--start", "1975", "--end", "1977", "--output", str(out_path)])
+
+    # --resume with --start equal to resumed height (1977) appends without truncating.
+    module.main(
+        ["--start", "1977", "--end", "1978", "--resume", "--output", str(out_path)]
+    )
+    with out_path.open(newline="") as f:
+        rows = list(csv.DictReader(f))
+    assert [r["sys_height"] for r in rows] == ["1975", "1976", "1977"]
+
+    # --resume when CSV already exceeds tip (e.g. 1-block child reorg to 1975) is a safe 0-block no-op.
+    before = out_path.read_text()
+    module.main(["--start", "1975", "--resume", "--output", str(out_path)])
+    assert out_path.read_text() == before
+
+    # --resume on a header-only CSV with a wrong schema fails closed via validate_append_schema.
+    bad_header_only = tmp_path / "bad_header_only.csv"
+    bad_header_only.write_text("other_col,btc_header_hash\n")
+    with pytest.raises(ValueError, match="existing CSV header does not match"):
+        module.main(
+            [
+                "--start",
+                "1975",
+                "--end",
+                "1977",
+                "--resume",
+                "--output",
+                str(bad_header_only),
+            ]
+        )
+    assert bad_header_only.read_text() == "other_col,btc_header_hash\n"
