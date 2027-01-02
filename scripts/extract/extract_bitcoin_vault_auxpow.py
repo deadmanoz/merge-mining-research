@@ -33,13 +33,7 @@ from pathlib import Path
 # the consolidated implementation. Chain-specific logic (AuxPoW activation
 # height, the nVersion AuxPoW flag gate, and the FAKE_AUXPOW_PREFORK_BLOCKS
 # skip-set) stays in this script.
-from stale_blocks_analysis.auxpow_chainid_sidecar import (
-    BLOCKBOOK_BASE,
-    BTCV_START_HEIGHT as FIRST_AUXPOW_HEIGHT,
-    BTCV_TIP_HEIGHT as CHAIN_TIP_HEIGHT,
-    FAKE_AUXPOW_PREFORK_BLOCKS,
-    BlockbookClient,
-)
+from stale_blocks_analysis.auxpow_chainid_sidecar import BlockbookClient
 from stale_blocks_analysis.auxpow_parse import (
     ChildHeaderValidationError,
     parse_child_header,
@@ -49,6 +43,12 @@ from stale_blocks_analysis.auxpow_parse import (
     standard_auxpow_extraction_columns,
 )
 from stale_blocks_analysis.bitcoin_binary import format_outputs_canonical
+from stale_blocks_analysis.config import (
+    BLOCKBOOK_BASE,
+    BTCV_START_HEIGHT as FIRST_AUXPOW_HEIGHT,
+    BTCV_TIP_HEIGHT as CHAIN_TIP_HEIGHT,
+    FAKE_AUXPOW_PREFORK_BLOCKS,
+)
 from stale_blocks_analysis.extract_driver import validate_append_schema
 
 CSV_COLUMNS = standard_auxpow_extraction_columns("btcv_height")

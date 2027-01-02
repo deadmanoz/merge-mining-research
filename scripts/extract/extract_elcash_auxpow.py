@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
 from stale_blocks_analysis.child_rpc import RpcClient  # noqa: E402
 from stale_blocks_analysis.auxpow_parse import (  # noqa: E402
+    VERSION_AUXPOW,
     parse_child_header,
     parse_coinbase_height,
     parse_parent_header,
@@ -23,11 +24,10 @@ from stale_blocks_analysis.auxpow_parse import (  # noqa: E402
     standard_auxpow_extraction_columns,
 )
 from stale_blocks_analysis.bitcoin_binary import format_outputs_canonical  # noqa: E402
+from stale_blocks_analysis.config import ELCASH_AUXPOW_CHAIN_ID as ELCASH_CHAIN_ID  # noqa: E402
 
 RPC_URL = os.environ.get("ELCASH_RPC_URL", "http://127.0.0.1:18432")
 
-VERSION_AUXPOW = 1 << 8
-ELCASH_CHAIN_ID = 0x2137
 BATCH_SIZE = 200
 PROGRESS_INTERVAL = 10_000
 

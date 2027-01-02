@@ -23,6 +23,7 @@ from collections.abc import Callable, Generator, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from .auxpow_chainid import (
     ParentCommitment,
@@ -49,77 +50,43 @@ from .auxpow_parse import (
 )
 from .auxpow_registry import get_chain
 from .bitcoin_binary import sha256d
-from .child_rpc import RpcClient
-from .config import PROJECT_ROOT
+from .config import (
+    ARGENTUM_NETWORK_MAGIC,
+    ARGENTUM_VERSION_SHA256D,
+    BITMARK_ALGO_SHA256D,
+    BITMARK_AUXPOW_CHAIN_ID,
+    BITMARK_NETWORK_MAGIC,
+    BLAST_ROTATED_CHAIN_ID,
+    BLKDAT_CHAINS,
+    BLOCK_VERSION_ALGO_MASK,
+    BLOCKBOOK_USER_AGENT,
+    BTCV_START_HEIGHT,
+    BTCV_TIP_HEIGHT,
+    DUMMY_PARENT_BITS,
+    ELCASH_AUXPOW_CHAIN_ID,
+    ELCASH_NETWORK_MAGIC,
+    EMERCOIN_AUXPOW_CHAIN_ID,
+    FAKE_AUXPOW_PREFORK_BLOCKS,
+    FRACTAL_AUXPOW_CHAIN_ID,
+    MYRIADCOIN_ALGO_SHA256D,
+    MYRIADCOIN_NETWORK_MAGIC,
+    PROJECT_ROOT,
+    SYSCOIN_CURRENT_CHAIN_ID,
+    SYSCOIN_LEGACY_CHAIN_ID,
+    TERRACOIN_AUXPOW_CHAIN_ID,
+    TERRACOIN_NETWORK_MAGIC,
+    UNOBTANIUM_NETWORK_MAGIC,
+    VERSIONBITS_PAYLOAD_MASK,
+)
 from .extract_driver import validate_append_schema
-from .rpc_env import load_local_rpc_env, rpc_auth_from_env
+
+if TYPE_CHECKING:
+    from .child_rpc import RpcClient
+
 
 # ---------------------------------------------------------------------------
-# Shared blk*.dat framing and Bitcoin Vault Blockbook primitives
+# Shared blk*.dat framing and Bitcoin Vault Blockbook primitives (stdlib-only)
 # ---------------------------------------------------------------------------
-
-BLKDAT_CHAINS: dict[str, dict[str, object]] = {
-    "i0coin": {
-        "magic": bytes([0xF1, 0xB2, 0xB3, 0xD4]),
-        "auxpow_start": 160_000,
-        "chain_id": 2,
-        "name": "i0coin",
-    },
-    "ixcoin": {
-        "magic": bytes([0xF1, 0xBA, 0xB6, 0xDB]),
-        "auxpow_start": 45_001,
-        "chain_id": 3,
-        "name": "ixcoin",
-    },
-    "devcoin": {
-        "magic": bytes([0xC0, 0xDB, 0xF1, 0xFD]),
-        "auxpow_start": 25_000,
-        "chain_id": 4,
-        "name": "Devcoin",
-    },
-    "namecoin": {
-        "magic": bytes([0xF9, 0xBE, 0xB4, 0xFE]),
-        "auxpow_start": 19_200,
-        "chain_id": 1,
-        "name": "Namecoin",
-        "enforce_chain_id": True,
-    },
-    "coiledcoin": {
-        "magic": bytes([0x92, 0xD5, 0xA8, 0x8C]),
-        "auxpow_start": 0,
-        "chain_id": 16,
-        "name": "CoiledCoin",
-    },
-    "lyncoin": {
-        "magic": bytes.fromhex("52030e2f"),
-        "auxpow_start": 0,
-        "auxpow_end": 260_499,
-        "chain_id": 0x0B0D,
-        "name": "Lyncoin",
-        "enforce_chain_id": True,
-        "excluded_version_mask": 0x8000,
-    },
-    "sixeleven": {
-        "magic": bytes.fromhex("f9beb611"),
-        "auxpow_start": 19_200,
-        "chain_id": 1,
-        "name": "SixEleven",
-        "enforce_chain_id": True,
-    },
-    "doichain": {
-        "magic": bytes.fromhex("f8b2b2ff"),
-        "auxpow_start": 1,
-        "chain_id": 2,
-        "name": "Doichain",
-    },
-    "blast": {
-        "magic": bytes.fromhex("b3c4fda2"),
-        "auxpow_start": 1,
-        "chain_ids": (0x1940, 0x00A4),
-        "name": "BLAST",
-        "enforce_chain_id": True,
-    },
-}
 
 
 def block_data_files(blocks_dir: Path) -> list[Path]:
@@ -194,18 +161,6 @@ def chain_scope_rejection(
     return None
 
 
-BLOCKBOOK_BASE = "https://btcvexplorer.com"
-BTCV_START_HEIGHT = 58420
-BTCV_TIP_HEIGHT = 228360
-BLOCKBOOK_USER_AGENT = "merge-mining-research/bitcoin-vault-extractor"
-FAKE_AUXPOW_PREFORK_BLOCKS: set[str] = {
-    "00000000000000002027ff541d87aa8c8f86b6c9a0d382e64317fd0759a3e059",
-    "00000000000000001f681336cb01354a5f61116fd7441822b4dfa43ee000ecc2",
-    "0000000000000000297cdc35b437991e391665d027bde8e3e67bfa3cb4364911",
-    "00000000000000000491ee8ac245c4cc31e64ee1e5d00ae9b0d258c17dd97ad1",
-}
-
-
 class BlockbookClient:
     """Throttled stdlib HTTP client for Blockbook v2 + ``/api/rawblock`` endpoints."""
 
@@ -263,17 +218,6 @@ CAUXPOW_PARSE_ERRORS = (
     struct.error,
     ValueError,
 )
-DUMMY_PARENT_BITS = frozenset({0, 0x7FFFFFFF})
-
-BLOCK_VERSION_ALGO_MASK = 7 << 9
-VERSIONBITS_PAYLOAD_MASK = 0x1FFFFFFF
-MYRIADCOIN_ALGO_SHA256D = 0
-ARGENTUM_VERSION_SHA256D = 1 << 9
-BITMARK_ALGO_SHA256D = 1
-FRACTAL_AUXPOW_CHAIN_ID = 0x2024
-ELCASH_AUXPOW_CHAIN_ID = 0x2137
-SYSCOIN_LEGACY_CHAIN_ID = 0x1000
-SYSCOIN_CURRENT_CHAIN_ID = 0x0010
 
 FIELDNAMES = [
     "chain_slug",
@@ -396,7 +340,11 @@ def _bitmark_is_sha256d(version: int) -> bool:
 
 
 def _blast_slug_for_version(version: int) -> str:
-    return "blast-rotated" if child_chain_id(version) == 0x00A4 else "blast-launch"
+    return (
+        "blast-rotated"
+        if child_chain_id(version) == BLAST_ROTATED_CHAIN_ID
+        else "blast-launch"
+    )
 
 
 def _syscoin_chain_id(version: int) -> int:
@@ -454,7 +402,7 @@ def _build_adapters() -> dict[str, SidecarChainAdapter]:
         SidecarChainAdapter(
             key="myriadcoin",
             registry_slug="myriadcoin-sha256d",
-            blkdat_magic=bytes.fromhex("af4576ee"),
+            blkdat_magic=MYRIADCOIN_NETWORK_MAGIC,
             default_start=1_402_000,
             default_rpc_url="http://127.0.0.1:10889",
             rpc_env_prefix="XMY",
@@ -464,7 +412,7 @@ def _build_adapters() -> dict[str, SidecarChainAdapter]:
         SidecarChainAdapter(
             key="argentum",
             registry_slug="argentum-sha256d",
-            blkdat_magic=bytes.fromhex("fbc1b8dc"),
+            blkdat_magic=ARGENTUM_NETWORK_MAGIC,
             default_start=1_825_000,
             default_rpc_url="http://127.0.0.1:13581",
             rpc_env_prefix="ARG",
@@ -474,19 +422,19 @@ def _build_adapters() -> dict[str, SidecarChainAdapter]:
         SidecarChainAdapter(
             key="bitmark",
             registry_slug="bitmark-sha256d",
-            blkdat_magic=bytes.fromhex("f9beb4d9"),
+            blkdat_magic=BITMARK_NETWORK_MAGIC,
             default_start=450_947,
             default_rpc_url="http://127.0.0.1:9266",
             rpc_env_prefix="BTMK",
             default_rpc_user="bitmark",
             algo_check=_bitmark_is_sha256d,
             enforce_chain_id=True,
-            allowed_chain_ids=(91,),
+            allowed_chain_ids=(BITMARK_AUXPOW_CHAIN_ID,),
         ),
         SidecarChainAdapter(
             key="unobtanium",
             registry_slug="unobtanium",
-            blkdat_magic=bytes.fromhex("03d5b503"),
+            blkdat_magic=UNOBTANIUM_NETWORK_MAGIC,
             default_start=600_000,
             default_rpc_url="http://127.0.0.1:65535",
             rpc_env_prefix="UNO",
@@ -506,12 +454,12 @@ def _build_adapters() -> dict[str, SidecarChainAdapter]:
         SidecarChainAdapter(
             key="terracoin",
             registry_slug="terracoin",
-            blkdat_magic=bytes.fromhex("42babe56"),
+            blkdat_magic=TERRACOIN_NETWORK_MAGIC,
             default_start=833_000,
             default_rpc_url="http://127.0.0.1:13332",
             rpc_env_prefix="TERRACOIN",
             enforce_chain_id=True,
-            allowed_chain_ids=(50,),
+            allowed_chain_ids=(TERRACOIN_AUXPOW_CHAIN_ID,),
         ),
         SidecarChainAdapter(
             key="emercoin",
@@ -523,7 +471,7 @@ def _build_adapters() -> dict[str, SidecarChainAdapter]:
             default_rpc_user="emercoin",
             rpc_mode="emercoin_hybrid",
             enforce_chain_id=True,
-            allowed_chain_ids=(666,),
+            allowed_chain_ids=(EMERCOIN_AUXPOW_CHAIN_ID,),
         ),
         SidecarChainAdapter(
             key="fractal",
@@ -538,7 +486,7 @@ def _build_adapters() -> dict[str, SidecarChainAdapter]:
         SidecarChainAdapter(
             key="elcash",
             registry_slug="elcash",
-            blkdat_magic=bytes.fromhex("656c636d"),
+            blkdat_magic=ELCASH_NETWORK_MAGIC,
             default_start=0,
             default_rpc_url="http://127.0.0.1:18432",
             rpc_env_prefix="ELCASH",
@@ -1168,6 +1116,8 @@ def resolve_rpc_credentials(
     adapter: SidecarChainAdapter, args: argparse.Namespace
 ) -> tuple[str, str]:
     """Resolve JSON-RPC credentials via CLI flags, config/cookie files, or ``rpc_env``."""
+    from .rpc_env import load_local_rpc_env, rpc_auth_from_env
+
     load_local_rpc_env()
     if args.rpc_user is not None or args.rpc_pass is not None:
         env_user = (
@@ -1229,6 +1179,8 @@ def resolve_rpc_credentials(
 def _build_rpc_client(
     adapter: SidecarChainAdapter, args: argparse.Namespace
 ) -> RpcClient:
+    from .child_rpc import RpcClient
+
     rpc_url = args.rpc_url or adapter.default_rpc_url
     if not rpc_url:
         raise SystemExit(f"--rpc-url is required for chain {adapter.key}")

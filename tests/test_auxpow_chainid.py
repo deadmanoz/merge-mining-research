@@ -1449,3 +1449,36 @@ def test_resume_checkpoint_survives_interruption_truncates_tail_and_rejects_mism
         "csv_bytes": observed_before_first_item["csv_size"],
     }
     assert sidecar_cli_wrapper_main is sidecar_main
+
+
+def test_sidecar_and_btcv_extractor_import_without_requests_or_dotenv() -> None:
+    import subprocess
+
+    code = """
+import importlib.abc
+import sys
+
+class _BlockThirdParty(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path, target=None):
+        if fullname.split(".")[0] in {"requests", "dotenv"}:
+            raise ModuleNotFoundError(f"blocked optional dependency: {fullname}")
+        return None
+
+sys.meta_path.insert(0, _BlockThirdParty())
+sys.path.insert(0, "src")
+sys.path.insert(0, "scripts/extract")
+sys.path.insert(0, "scripts/reports")
+
+import stale_blocks_analysis.auxpow_chainid_sidecar  # noqa: F401
+import extract_bitcoin_vault_auxpow  # noqa: F401
+import extract_auxpow_from_blkdat  # noqa: F401
+import emit_auxpow_chainid_sidecar  # noqa: F401
+"""
+    res = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res.returncode == 0, res.stderr
