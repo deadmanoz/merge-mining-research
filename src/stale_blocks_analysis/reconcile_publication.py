@@ -323,21 +323,27 @@ _DISALLOWED_RPC_SOURCE_LABEL_MSG = (
 def _default_leak_tokens_paths() -> tuple[Path, ...]:
     """Return candidate .leak-tokens files for this checkout and any primary worktree."""
     direct = PROJECT_ROOT / ".leak-tokens"
-    if not (PROJECT_ROOT / ".git").is_file():
-        return (direct,)
     try:
+        if not (PROJECT_ROOT / ".git").is_file():
+            return (direct,)
         completed = subprocess.run(
             ["git", "-C", str(PROJECT_ROOT), "rev-parse", "--git-common-dir"],
             capture_output=True,
             text=True,
             check=True,
         )
-    except (OSError, subprocess.CalledProcessError):
+        raw_common = completed.stdout.strip()
+        if not raw_common:
+            raise ValueError(
+                "unable to resolve git common directory for .leak-tokens lookup"
+            )
+        common_dir = (PROJECT_ROOT / raw_common).resolve()
+        resolved_root = PROJECT_ROOT.resolve()
+    except (OSError, subprocess.CalledProcessError, UnicodeDecodeError):
         raise ValueError(
             "unable to resolve git common directory for .leak-tokens lookup"
         ) from None
-    common_dir = (PROJECT_ROOT / completed.stdout.strip()).resolve()
-    if common_dir.name == ".git":
+    if common_dir.name == ".git" and common_dir.parent != resolved_root:
         return (direct, common_dir.parent / ".leak-tokens")
     return (direct,)
 
@@ -356,9 +362,11 @@ def validate_publication_rpc_source_label(
         else _default_leak_tokens_paths()
     )
     for path in candidates:
-        if not path.exists() and not path.is_symlink():
-            continue
         try:
+            try:
+                path.lstat()
+            except FileNotFoundError:
+                continue
             raw = path.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
             raise ValueError(
