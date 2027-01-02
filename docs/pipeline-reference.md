@@ -188,8 +188,10 @@ existing first-failure order need not match native order. Qbit mainnet's
   `xaya_extraction` (native Xaya acquisition and body-authenticated child
   heights, using the shared `block_body` owner at the PowData transaction
   offset and canonical height encoding from `bitcoin_binary`),
-  `extract_driver` (batched raw-hex extraction plus the thin-adopter CLI
-  lifecycle; wrappers keep child-RPC construction and the version gate),
+  `extract_driver` (batched RPC extraction, height-bucket reconciliation, and
+  the thin-adopter CLI lifecycle across raw-hex gate/row parsers and
+  decoded-JSON `process_block` callbacks; wrappers keep child-RPC construction
+  and chain-specific block filtering or parsing),
   `btc_nbits_validation` (the contamination gate),
   `btc_stale_validation` (the combined expected-`nBits`, active-parent,
   median-time-past, historical minimum-version, coinbase scriptSig-length, and
@@ -241,11 +243,14 @@ existing first-failure order need not match native order. Qbit mainnet's
   inference sidecars across `blk*.dat`, JSON-RPC, Blockbook, and raw-blob
   child sources). Thin AuxPoW classification is `scripts/classify/classify_stales.py
   --chain <key>` (a `CHAIN_SPECS` row, not a new sibling script). Thin
-  raw-hex AuxPoW extractors that already use `run_extraction` keep a short
-  wrapper for child-RPC construction and the version gate; CLI lifecycle
-  and row construction live in `extract_driver`. A new thin raw-hex chain
-  adds a `CHAIN_SPECS` row, a `_gate`, and that wrapper; not a copied
-  `main()`. Hathor uses
+  AuxPoW extractors using `extract_driver.run_standard_extractor_cli` keep a
+  short wrapper for child-RPC construction plus either a raw-hex `_gate`
+  (Devcoin, ixcoin, Unobtanium, Crown, Myriadcoin, Argentum, Bitmark, and
+  Fractal) or a decoded-JSON `process_block` callback and `csv_columns`
+  (Syscoin); fail-closed batch and single-height RPC retry, `--resume` header
+  validation, and scanned-height bucket reconciliation live in
+  `extract_driver`. A new thin chain adds a `CHAIN_SPECS` row and that
+  wrapper, not a copied `main()`. Hathor uses
   a range-neutral metadata ledger plus one sealed acquisition dataset, which
   `scripts/classify/classify_hathor.py` classifies directly without persisted
   classifier phases. RSK uses an explicit half-open extraction range, a

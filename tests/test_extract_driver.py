@@ -372,13 +372,7 @@ SHA256D_STATS = (
     "skipped_no_auxpow_flag",
     "skipped_parse_error",
 )
-FLAG_STATS = (
-    "auxpow_blocks",
-    "skipped_empty",
-    "skipped_short",
-    "skipped_no_auxpow_flag",
-    "skipped_parse_error",
-)
+FLAG_STATS = extract_driver.AUXPOW_FLAG_STATS_KEYS
 THIN_EXTRACTORS = (
     (
         "extract_argentum_auxpow",
@@ -411,6 +405,16 @@ THIN_EXTRACTORS = (
         "getblock",
     ),
     (
+        "extract_devcoin_auxpow",
+        "devcoin",
+        None,
+        FLAG_STATS,
+        1,
+        "skipped_no_auxpow_flag",
+        None,
+        "getblock",
+    ),
+    (
         "extract_fractal_auxpow",
         "fractal",
         None,
@@ -419,6 +423,16 @@ THIN_EXTRACTORS = (
         "skipped_no_auxpow_flag",
         None,
         "getblockheader",
+    ),
+    (
+        "extract_ixcoin_auxpow",
+        "ixcoin",
+        None,
+        FLAG_STATS,
+        1,
+        "skipped_no_auxpow_flag",
+        None,
+        "getblock",
     ),
     (
         "extract_myriadcoin_auxpow",
@@ -591,9 +605,10 @@ def test_thin_extractor_forwards_shared_loop(
 ) -> None:
     if password_env is not None:
         monkeypatch.setenv(password_env, "secret")
-    if key == "fractal":
-        monkeypatch.setenv("FRACTAL_RPC_USER", "fractal")
-        monkeypatch.setenv("FRACTAL_RPC_PASSWORD", "secret")
+    if key in {"devcoin", "fractal", "ixcoin"}:
+        prefix = key.upper()
+        monkeypatch.setenv(f"{prefix}_RPC_USER", key)
+        monkeypatch.setenv(f"{prefix}_RPC_PASSWORD", "secret")
     rec = _ExtractionRecorder()
     monkeypatch.setattr("stale_blocks_analysis.extract_driver.run_extraction", rec)
     module = _load_extractor(module_name)
@@ -662,7 +677,9 @@ def test_password_required_extractors_exit_2_when_unset(
         ("extract_argentum_auxpow", "ARG_RPC_PASS"),
         ("extract_bitmark_auxpow", "BTMK_RPC_PASS"),
         ("extract_crown_auxpow", "CRW_RPC_PASS"),
+        ("extract_devcoin_auxpow", None),
         ("extract_fractal_auxpow", None),
+        ("extract_ixcoin_auxpow", None),
         ("extract_myriadcoin_auxpow", "XMY_RPC_PASS"),
         ("extract_unobtanium_auxpow", "UNO_RPC_PASS"),
     ),
@@ -675,10 +692,9 @@ def test_thin_extractor_help_does_not_need_credentials(
 ) -> None:
     if password_env is not None:
         monkeypatch.delenv(password_env, raising=False)
-    monkeypatch.delenv("FRACTAL_RPC_USER", raising=False)
-    monkeypatch.delenv("FRACTAL_RPC_PASSWORD", raising=False)
-    monkeypatch.delenv("FRACTAL_RPC_PASS", raising=False)
-    monkeypatch.delenv("FRACTAL_RPC_COOKIEFILE", raising=False)
+    for prefix in ("DEVCOIN", "FRACTAL", "IXCOIN"):
+        for suffix in ("USER", "PASSWORD", "PASS", "COOKIEFILE", "COOKIE"):
+            monkeypatch.delenv(f"{prefix}_RPC_{suffix}", raising=False)
     rec = _ExtractionRecorder()
     monkeypatch.setattr("stale_blocks_analysis.extract_driver.run_extraction", rec)
     module = _load_extractor(module_name)
@@ -725,3 +741,461 @@ def test_run_extraction_propagates_persistent_rpc_item_error(tmp_path: Path) -> 
         )
     assert stats["skipped_empty"] == 0
     assert stats["skipped_parse_error"] == 0
+
+
+@pytest.mark.parametrize(
+    "response,match",
+    (
+        (
+            [{"id": 0, "result": None, "error": {"code": -28, "message": "warming"}}],
+            "getblockcount failed",
+        ),
+        ([{"id": 0, "result": None}], "invalid tip height"),
+        ([], "batch count mismatch"),
+    ),
+)
+def test_get_chain_tip_fails_closed_on_rpc_error_or_malformed_batch(
+    response: list, match: str
+) -> None:
+    class _BadTipRpc:
+        def batch(self, _calls: list) -> list:
+            return response
+
+    with pytest.raises(RuntimeError, match=match):
+        extract_driver.get_chain_tip(_BadTipRpc())
+
+
+@pytest.mark.parametrize(
+    "bad_gate",
+    (
+        lambda _version, _stats: False,  # untallied skip: delta < end - start
+        lambda _version, stats: (
+            stats.__setitem__("skipped_gate", stats["skipped_gate"] + 2) or False
+        ),  # double-counted height: delta > end - start
+    ),
+)
+def test_run_extraction_detects_height_bucket_reconciliation_mismatch(
+    tmp_path: Path, bad_gate
+) -> None:
+    blocks = {
+        100: _auxpow_block_hex(GATE_VERSION, b"\x01", nonce=100),
+        101: _auxpow_block_hex(NON_GATE_VERSION, b"\x02", nonce=101),
+    }
+    stats = {
+        "auxpow_blocks": 5,
+        "skipped_empty": 0,
+        "skipped_short": 0,
+        "skipped_gate": 3,
+        "skipped_parse_error": 0,
+    }
+    with pytest.raises(RuntimeError, match="height accounting mismatch"):
+        extract_driver.run_extraction(
+            rpc=_FakeRpc(blocks),
+            start=100,
+            end=102,
+            batch_size=2,
+            output_path=tmp_path / "mismatch.csv",
+            csv_columns=CSV_COLUMNS,
+            gate=bad_gate,
+            parse_row=_parse_row,
+            stats=stats,
+            append=False,
+        )
+
+
+def test_run_extraction_does_not_duplicate_written_rows_on_mid_batch_parse_error(
+    tmp_path: Path,
+) -> None:
+    blocks = {
+        100: _auxpow_block_hex(GATE_VERSION, b"\x01", nonce=100),
+        101: _auxpow_block_hex(GATE_VERSION, b"\x02", nonce=101),
+    }
+    out_path = tmp_path / "partial.csv"
+    stats = {
+        "auxpow_blocks": 0,
+        "skipped_empty": 0,
+        "skipped_short": 0,
+        "skipped_gate": 0,
+        "skipped_parse_error": 0,
+    }
+
+    def _boom_on_101(height: int, auxpow: dict, child_fields: dict) -> dict:
+        if height == 101:
+            raise ValueError("synthetic row failure at height 101")
+        return _parse_row(height, auxpow, child_fields)
+
+    with pytest.raises(ValueError, match="synthetic row failure at height 101"):
+        extract_driver.run_extraction(
+            rpc=_FakeRpc(blocks),
+            start=100,
+            end=102,
+            batch_size=2,
+            output_path=out_path,
+            csv_columns=CSV_COLUMNS,
+            gate=_gate,
+            parse_row=_boom_on_101,
+            stats=stats,
+            append=False,
+        )
+
+    with out_path.open(newline="") as f:
+        rows = list(csv.DictReader(f))
+    assert [r["height"] for r in rows] == ["100"]
+    assert stats["auxpow_blocks"] == 1
+
+
+@pytest.mark.parametrize(
+    "module_name,height_col,expected_verbosity",
+    (
+        ("extract_devcoin_auxpow", "dvc_height", 0),
+        ("extract_ixcoin_auxpow", "ixc_height", False),
+    ),
+)
+def test_devcoin_and_ixcoin_extractors_skip_non_auxpow_and_abort_on_retry_error(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    module_name: str,
+    height_col: str,
+    expected_verbosity,
+) -> None:
+    module = _load_extractor(module_name)
+    blocks = {
+        10: _auxpow_block_hex(NON_GATE_VERSION, b"\x01\x0a", nonce=10),
+        11: _auxpow_block_hex(GATE_VERSION, b"\x01\x0b", nonce=11),
+    }
+    seen_getblock_params: list[list] = []
+
+    class _RecordingFakeRpc(_FakeRpc):
+        def batch(self, calls: list) -> list:
+            if calls[0]["method"] == "getblock":
+                seen_getblock_params.extend(c["params"] for c in calls)
+            return super().batch(calls)
+
+    monkeypatch.setattr(module, "rpc", lambda: _RecordingFakeRpc(blocks))
+    out_path = tmp_path / f"{module_name}.csv"
+    module.main(
+        ["--start", "10", "--end", "12", "--batch-size", "2", "--output", str(out_path)]
+    )
+
+    assert {(type(p[1]), p[1]) for p in seen_getblock_params} == {
+        (type(expected_verbosity), expected_verbosity)
+    }
+    with out_path.open(newline="") as f:
+        rows = list(csv.DictReader(f))
+    assert [r[height_col] for r in rows] == ["11"]
+
+    class _FailingGetBlockRpc(_FakeRpc):
+        def batch(self, calls: list) -> list:
+            if calls[0]["method"] == "getblock":
+                return [
+                    {
+                        "id": c["id"],
+                        "result": None,
+                        "error": {"code": -5, "message": "Block not found on disk"},
+                    }
+                    for c in calls
+                ]
+            return super().batch(calls)
+
+    monkeypatch.setattr(module, "rpc", lambda: _FailingGetBlockRpc(blocks))
+    fail_out = tmp_path / f"{module_name}_fail.csv"
+    with pytest.raises(RuntimeError, match="getblock failed at height 10"):
+        module.main(
+            [
+                "--start",
+                "10",
+                "--end",
+                "12",
+                "--batch-size",
+                "2",
+                "--output",
+                str(fail_out),
+            ]
+        )
+
+
+def _syscoin_auxpow_block(nonce: int, *, parent_hex: str | None = None) -> dict:
+    raw_parent = _parent_header(nonce)
+    return {
+        "auxpow": {
+            "parentblock": (raw_parent.hex() if parent_hex is None else parent_hex),
+            "tx": {
+                "vin": [{"coinbase": "02b507"}],
+                "vout": [
+                    {
+                        "value": 6.25,
+                        "scriptPubKey": {"hex": "51"},
+                    }
+                ],
+            },
+        }
+    }
+
+
+def test_syscoin_extractor_skips_non_auxpow_reconciles_bad_header_and_validates_resume(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    module = _load_extractor("extract_syscoin_auxpow")
+    blocks = {
+        1973: {},  # legitimate pre-AuxPoW / non-AuxPoW block
+        1974: _syscoin_auxpow_block(1974, parent_hex="zz" * 80),  # bad header hex
+        1975: _syscoin_auxpow_block(1975),
+        1976: _syscoin_auxpow_block(1976),
+        1977: _syscoin_auxpow_block(1977),
+    }
+
+    class _SyscoinRpc:
+        def __init__(self) -> None:
+            self.failed_first_batch = False
+
+        def batch(self, calls: list) -> list:
+            method = calls[0]["method"]
+            if method == "getblockcount":
+                return [{"id": 0, "result": 1977}]
+            if method == "getblockhash":
+                if len(calls) > 1 and not self.failed_first_batch:
+                    self.failed_first_batch = True
+                    raise RuntimeError("transient syscoin batch error")
+                return [
+                    {"id": c["id"], "result": f"{c['params'][0]:064x}"} for c in calls
+                ]
+            if method == "getblock":
+                return [
+                    {
+                        "id": c["id"],
+                        "result": blocks[int(c["params"][0], 16)],
+                    }
+                    for c in calls
+                ]
+            raise AssertionError(f"unexpected method: {method}")
+
+    rpc_double = _SyscoinRpc()
+    monkeypatch.setattr(module, "rpc", lambda: rpc_double)
+    out_path = tmp_path / "syscoin.csv"
+
+    module.main(
+        [
+            "--start",
+            "1973",
+            "--end",
+            "1977",
+            "--batch-size",
+            "2",
+            "--output",
+            str(out_path),
+        ]
+    )
+    with out_path.open(newline="") as f:
+        rows = list(csv.DictReader(f))
+    assert [r["sys_height"] for r in rows] == ["1975", "1976"]
+    assert (
+        rows[0]["btc_header_hash"] == parse_parent_header(_parent_header(1975))["hash"]
+    )
+
+    # Valid --resume appends height 1977 using tip from getblockcount.
+    module.main(["--start", "1973", "--resume", "--output", str(out_path)])
+    with out_path.open(newline="") as f:
+        resumed_rows = list(csv.DictReader(f))
+    assert [r["sys_height"] for r in resumed_rows] == ["1975", "1976", "1977"]
+
+    # Mismatched CSV header fails closed on --resume without mutating the file.
+    bad_resume = tmp_path / "bad_syscoin.csv"
+    original = "sys_height,btc_header_hash\n1975,abc\n"
+    bad_resume.write_text(original)
+    with pytest.raises(ValueError, match="existing CSV header does not match"):
+        module.main(
+            [
+                "--start",
+                "1973",
+                "--end",
+                "1977",
+                "--resume",
+                "--output",
+                str(bad_resume),
+            ]
+        )
+    assert bad_resume.read_text() == original
+
+
+@pytest.mark.parametrize(
+    "failing_method,cli_args,expected_match",
+    (
+        ("getblockcount", ["--start", "1973"], "getblockcount failed"),
+        (
+            "getblockhash",
+            ["--start", "1973", "--end", "1975", "--batch-size", "2"],
+            "getblockhash failed at height 1973",
+        ),
+        (
+            "getblock",
+            ["--start", "1973", "--end", "1975", "--batch-size", "2"],
+            "getblock failed at height 1973",
+        ),
+    ),
+)
+def test_syscoin_extractor_fails_closed_on_rpc_item_errors(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    failing_method: str,
+    cli_args: list[str],
+    expected_match: str,
+) -> None:
+    module = _load_extractor("extract_syscoin_auxpow")
+
+    class _FailingSyscoinRpc:
+        def batch(self, calls: list) -> list:
+            method = calls[0]["method"]
+            if method == failing_method:
+                return [
+                    {
+                        "id": c["id"],
+                        "result": None,
+                        "error": {"code": -1, "message": f"{method} error"},
+                    }
+                    for c in calls
+                ]
+            if method == "getblockhash":
+                return [
+                    {"id": c["id"], "result": f"{c['params'][0]:064x}"} for c in calls
+                ]
+            raise AssertionError(f"unexpected method: {method}")
+
+    monkeypatch.setattr(module, "rpc", lambda: _FailingSyscoinRpc())
+    out_path = tmp_path / f"fail_{failing_method}.csv"
+    with pytest.raises(RuntimeError, match=expected_match):
+        module.main([*cli_args, "--output", str(out_path)])
+
+
+def test_checked_batch_results_surfaces_null_id_error_and_rejects_missing_result() -> (
+    None
+):
+    class _NullIdErrorRpc:
+        def batch(self, _calls: list) -> list:
+            return [
+                {"id": 0, "result": "aa" * 32, "error": None},
+                {
+                    "id": None,
+                    "result": None,
+                    "error": {"code": -32600, "message": "Invalid Request"},
+                },
+            ]
+
+    with pytest.raises(RuntimeError, match="getblockhash failed.*Invalid Request"):
+        extract_driver.fetch_block_hashes(_NullIdErrorRpc(), 100, 102)
+
+    class _MissingResultRpc:
+        def batch(self, calls: list) -> list:
+            return [{"id": c["id"]} for c in calls]
+
+    with pytest.raises(RuntimeError, match="missing result at height 100"):
+        extract_driver.fetch_block_hashes(_MissingResultRpc(), 100, 101)
+
+
+def test_run_extraction_rejects_null_block_payload_and_handles_empty_past_end_range(
+    tmp_path: Path,
+) -> None:
+    class _NullBlockRpc:
+        def batch(self, calls: list) -> list:
+            if calls[0]["method"] == "getblockhash":
+                return [{"id": c["id"], "result": "aa" * 32} for c in calls]
+            return [{"id": c["id"], "result": None, "error": None} for c in calls]
+
+    out_path = tmp_path / "past_end.csv"
+    existing = ",".join(CSV_COLUMNS) + "\n"
+    out_path.write_text(existing)
+    stats = {
+        "auxpow_blocks": 0,
+        "skipped_empty": 0,
+        "skipped_short": 0,
+        "skipped_gate": 0,
+        "skipped_parse_error": 0,
+    }
+    extract_driver.run_extraction(
+        rpc=_NullBlockRpc(),
+        start=105,
+        end=100,
+        batch_size=1,
+        output_path=out_path,
+        csv_columns=CSV_COLUMNS,
+        gate=_gate,
+        parse_row=_parse_row,
+        stats=stats,
+        append=True,
+    )
+    assert out_path.read_text() == existing
+
+    with pytest.raises(RuntimeError, match="non-string block payload at height 100"):
+        extract_driver.run_extraction(
+            rpc=_NullBlockRpc(),
+            start=100,
+            end=101,
+            batch_size=1,
+            output_path=tmp_path / "null_blk.csv",
+            csv_columns=CSV_COLUMNS,
+            gate=_gate,
+            parse_row=_parse_row,
+            stats=stats,
+            append=False,
+        )
+    assert stats["skipped_empty"] == 0
+
+
+def test_standard_cli_resume_preserves_rows_at_boundary_and_validates_header_only(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    module = _load_extractor("extract_syscoin_auxpow")
+    blocks = {
+        1975: _syscoin_auxpow_block(1975),
+        1976: _syscoin_auxpow_block(1976),
+        1977: _syscoin_auxpow_block(1977),
+    }
+
+    class _SyscoinBoundaryRpc:
+        def batch(self, calls: list) -> list:
+            method = calls[0]["method"]
+            if method == "getblockcount":
+                return [{"id": 0, "result": 1975}]
+            if method == "getblockhash":
+                return [
+                    {"id": c["id"], "result": f"{c['params'][0]:064x}"} for c in calls
+                ]
+            return [
+                {"id": c["id"], "result": blocks[int(c["params"][0], 16)]}
+                for c in calls
+            ]
+
+    monkeypatch.setattr(module, "rpc", lambda: _SyscoinBoundaryRpc())
+    out_path = tmp_path / "boundary.csv"
+    module.main(["--start", "1975", "--end", "1977", "--output", str(out_path)])
+
+    # --resume with --start equal to resumed height (1977) appends without truncating.
+    module.main(
+        ["--start", "1977", "--end", "1978", "--resume", "--output", str(out_path)]
+    )
+    with out_path.open(newline="") as f:
+        rows = list(csv.DictReader(f))
+    assert [r["sys_height"] for r in rows] == ["1975", "1976", "1977"]
+
+    # --resume when CSV already exceeds tip (e.g. 1-block child reorg to 1975) is a safe 0-block no-op.
+    before = out_path.read_text()
+    module.main(["--start", "1975", "--resume", "--output", str(out_path)])
+    assert out_path.read_text() == before
+
+    # --resume on a header-only CSV with a wrong schema fails closed via validate_append_schema.
+    bad_header_only = tmp_path / "bad_header_only.csv"
+    bad_header_only.write_text("other_col,btc_header_hash\n")
+    with pytest.raises(ValueError, match="existing CSV header does not match"):
+        module.main(
+            [
+                "--start",
+                "1975",
+                "--end",
+                "1977",
+                "--resume",
+                "--output",
+                str(bad_header_only),
+            ]
+        )
+    assert bad_header_only.read_text() == "other_col,btc_header_hash\n"

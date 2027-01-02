@@ -1,9 +1,10 @@
 """Batched-RPC driver for Bitcoin-family AuxPoW extractors.
 
-``run_extraction`` owns the height loop; ``run_standard_extractor_cli`` owns
-the thin CLI. The version gate and child-RPC construction stay in the wrapper.
-Extractors whose loop is not this shape are left alone. Stdlib plus
-intra-package helpers only; the caller supplies the ``RpcClient``.
+``run_extraction`` owns the height loop (raw-hex by default, or a custom
+``process_block`` callback for decoded-JSON RPCs); ``run_standard_extractor_cli``
+owns the thin CLI. The version gate (or JSON block parser) and child-RPC
+construction stay in the wrapper. Stdlib plus intra-package helpers only; the
+caller supplies the ``RpcClient``.
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from pathlib import Path
 from typing import Callable, Sequence
 
 from .auxpow_parse import (
-    ChildHeaderValidationError,
+    VERSION_AUXPOW,
     parse_child_header,
     parse_coinbase_height,
     parse_parent_header,
@@ -42,29 +43,143 @@ BlockGate = Callable[[int, dict], bool]
 # block hash before the callback runs.
 RowParser = Callable[[int, dict, dict], dict]
 
+# process_block(height, block_hash, payload, stats) -> CSV row dict or None.
+# Returning None means the callback tallied its own skip bucket into ``stats``.
+BlockProcessor = Callable[[int, str, object, dict], dict | None]
+
+AUXPOW_FLAG_STATS_KEYS = (
+    "auxpow_blocks",
+    "skipped_empty",
+    "skipped_short",
+    "skipped_no_auxpow_flag",
+    "skipped_parse_error",
+)
+
+
+def auxpow_flag_gate(version: int, stats: dict) -> bool:
+    """Keep only blocks setting ``VERSION_AUXPOW``; tally ``skipped_no_auxpow_flag``."""
+    if not (version & VERSION_AUXPOW):
+        stats["skipped_no_auxpow_flag"] += 1
+        return False
+    return True
+
 
 def _default_block_fetch_params(block_hash: str) -> list:
     """Default second-batch RPC params: ``getblock <hash> false`` (raw hex)."""
     return [block_hash, False]
 
 
+def checked_batch_results(
+    rpc,
+    calls: list[dict],
+    *,
+    method: str,
+    start_height: int | None = None,
+) -> list:
+    """Validate batch count, call IDs, and per-item RPC errors; return ordered results."""
+    if not calls:
+        return []
+    responses = rpc.batch(calls)
+    if not isinstance(responses, list):
+        raise RuntimeError(
+            f"{method} batch count mismatch: sent {len(calls)} calls, got {type(responses).__name__}"
+        )
+    if any(not isinstance(item, dict) for item in responses):
+        raise RuntimeError(f"{method} batch response contains malformed item")
+
+    expected_ids = {call["id"] for call in calls}
+    if (
+        len(responses) != len(calls)
+        or any("id" not in item for item in responses)
+        or {item["id"] for item in responses} != expected_ids
+    ):
+        for item in responses:
+            if item.get("error") is not None:
+                raise RuntimeError(f"{method} failed: {item['error']}")
+        if len(responses) != len(calls):
+            raise RuntimeError(
+                f"{method} batch count mismatch: sent {len(calls)} calls, got {len(responses)}"
+            )
+        if any("id" not in item for item in responses):
+            raise RuntimeError(f"{method} batch response contains malformed item")
+        raise RuntimeError(
+            f"{method} batch response IDs do not match requested call IDs"
+        )
+
+    ordered = sorted(responses, key=lambda x: x["id"])
+    for j, item in enumerate(ordered):
+        if item.get("error") is not None:
+            if start_height is None:
+                raise RuntimeError(f"{method} failed: {item['error']}")
+            raise RuntimeError(
+                f"{method} failed at height {start_height + j}: {item['error']}"
+            )
+        if "result" not in item:
+            if start_height is None:
+                raise RuntimeError(f"{method} batch response missing result")
+            raise RuntimeError(
+                f"{method} batch response missing result at height {start_height + j}"
+            )
+    return [item["result"] for item in ordered]
+
+
+def fetch_block_hashes(rpc, start: int, end: int) -> list[str]:
+    """Batch ``getblockhash`` for heights ``[start, end)`` and require non-empty strings."""
+    hash_calls = [
+        {"jsonrpc": "1.0", "id": i, "method": "getblockhash", "params": [h]}
+        for i, h in enumerate(range(start, end))
+    ]
+    hashes = checked_batch_results(
+        rpc, hash_calls, method="getblockhash", start_height=start
+    )
+    for j, block_hash in enumerate(hashes):
+        if not isinstance(block_hash, str) or not block_hash:
+            raise RuntimeError(
+                f"getblockhash returned invalid hash at height {start + j}: {block_hash!r}"
+            )
+    return hashes
+
+
+def reconcile_height_stats(
+    stats: dict, *, start: int, end: int, initial_total: int = 0
+) -> None:
+    """Require net height tallies across ``stats`` to equal ``max(0, end - start)``."""
+    expected = max(0, end - start)
+    tallied = sum(stats.values()) - initial_total
+    if tallied != expected:
+        raise RuntimeError(
+            f"height accounting mismatch over [{start}, {end}): "
+            f"tallied {tallied} heights across {stats}, expected {expected}"
+        )
+
+
 def get_chain_tip(rpc) -> int:
     """Tip height from one ``getblockcount`` batch."""
-    return rpc.batch(
-        [{"jsonrpc": "1.0", "id": 0, "method": "getblockcount", "params": []}]
-    )[0]["result"]
+    tip = checked_batch_results(
+        rpc,
+        [{"jsonrpc": "1.0", "id": 0, "method": "getblockcount", "params": []}],
+        method="getblockcount",
+    )[0]
+    if not isinstance(tip, int) or isinstance(tip, bool):
+        raise RuntimeError(f"getblockcount returned invalid tip height: {tip!r}")
+    return tip
 
 
 def resume_start(output_path: Path, height_column: str, default_start: int) -> int:
     """One past the last recorded height. A missing file, empty file, or header row returns ``default_start``."""
-    if not output_path.exists():
+    if not output_path.is_file():
         return default_start
-    last = None
-    with open(output_path) as f:
-        for line in f:
-            last = line
-    if last and not last.startswith(height_column):
-        return int(last.split(",", 1)[0]) + 1
+    with output_path.open(newline="") as f:
+        reader = csv.reader(f)
+        header = next(reader, None)
+        if not header:
+            return default_start
+        last_row = None
+        for row in reader:
+            if row:
+                last_row = row
+    if last_row is not None and last_row[0] != height_column:
+        return int(last_row[0]) + 1
     return default_start
 
 
@@ -89,40 +204,75 @@ def run_extraction(
     batch_size: int,
     output_path: Path,
     csv_columns: list,
-    gate: BlockGate,
-    parse_row: RowParser,
+    gate: BlockGate | None = None,
+    parse_row: RowParser | None = None,
     stats: dict,
     append: bool,
     block_fetch_method: str = "getblock",
     block_fetch_params: Callable[[str], list] = _default_block_fetch_params,
+    process_block: BlockProcessor | None = None,
     progress_extra: tuple | None = None,
     progress_interval: int = 10_000,
 ) -> dict:
-    """Batch ``getblockhash``, then the block fetch. Empty and short results are skipped.
+    """Batch ``getblockhash``, then the block fetch.
 
-    ``gate`` returning False skips the block after it tallies its own reason.
-    A malformed AuxPoW is ``skipped_parse_error``. Only a passing gate reaches
-    child-header authentication. A failed batch is retried one height at a
-    time; a height that fails its individual retry aborts the extraction.
-    Append mode requires the existing header to match ``csv_columns``.
+    By default, parses raw-hex blocks using ``gate`` and ``parse_row`` (empty
+    and short results are skipped; a malformed AuxPoW is ``skipped_parse_error``;
+    passing blocks authenticate the child header). Decoded-JSON extractors may
+    supply ``process_block`` instead. A failed RPC batch is retried one height
+    at a time; a height that fails its individual retry aborts the extraction.
+    Append mode requires the existing header to match ``csv_columns``, and net
+    height tallies across ``stats`` must reconcile to ``end - start``.
     """
+    if batch_size <= 0:
+        raise ValueError(f"batch_size must be positive, got {batch_size}")
+    if process_block is None:
+        if gate is None or parse_row is None:
+            raise ValueError(
+                "run_extraction requires gate and parse_row when process_block is omitted"
+            )
+
+        def _raw_hex_process_block(
+            height: int, block_hash: str, hx: object, block_stats: dict
+        ) -> dict | None:
+            if not isinstance(hx, str):
+                raise RuntimeError(
+                    f"{block_fetch_method} returned non-string block payload at height {height}: {type(hx).__name__}"
+                )
+            if not hx:
+                block_stats["skipped_empty"] += 1
+                return None
+            raw = bytes.fromhex(hx)
+            if len(raw) < 80:
+                block_stats["skipped_short"] += 1
+                return None
+            version = struct.unpack_from("<i", raw, 0)[0]
+            if not gate(version, block_stats):
+                return None
+            try:
+                auxpow, _ = read_auxpow(raw, 80)
+            except (IndexError, struct.error, ValueError):
+                block_stats["skipped_parse_error"] += 1
+                return None
+
+            child_fields = parse_child_header(
+                raw[:80], expected_hash_display=block_hash
+            )
+            row = parse_row(height, auxpow, child_fields)
+            block_stats["auxpow_blocks"] += 1
+            return row
+
+        block_processor: BlockProcessor = _raw_hex_process_block
+    else:
+        block_processor = process_block
+
     mode = "a" if append else "w"
     if append:
         validate_append_schema(output_path, csv_columns)
+    initial_total = sum(stats.values())
 
-    def extract_range(bs: int, be: int) -> None:
-        hash_calls = [
-            {"jsonrpc": "1.0", "id": i, "method": "getblockhash", "params": [h]}
-            for i, h in enumerate(range(bs, be))
-        ]
-        hash_results = sorted(rpc.batch(hash_calls), key=lambda x: x["id"])
-        for j, item in enumerate(hash_results):
-            if item.get("error") is not None:
-                raise RuntimeError(
-                    f"getblockhash failed at height {bs + j}: {item['error']}"
-                )
-        hashes = [r["result"] for r in hash_results]
-
+    def fetch_range(bs: int, be: int) -> tuple[list[str], list]:
+        hashes = fetch_block_hashes(rpc, bs, be)
         block_calls = [
             {
                 "jsonrpc": "1.0",
@@ -132,36 +282,16 @@ def run_extraction(
             }
             for i, h in enumerate(hashes)
         ]
-        block_results = sorted(rpc.batch(block_calls), key=lambda x: x["id"])
-        for j, item in enumerate(block_results):
-            if item.get("error") is not None:
-                raise RuntimeError(
-                    f"{block_fetch_method} failed at height {bs + j}: {item['error']}"
-                )
-        hex_blocks = [r["result"] for r in block_results]
+        payloads = checked_batch_results(
+            rpc, block_calls, method=block_fetch_method, start_height=bs
+        )
+        return hashes, payloads
 
-        for i, hx in enumerate(hex_blocks):
-            height = bs + i
-            if not hx:
-                stats["skipped_empty"] += 1
-                continue
-            raw = bytes.fromhex(hx)
-            if len(raw) < 80:
-                stats["skipped_short"] += 1
-                continue
-            version = struct.unpack_from("<i", raw, 0)[0]
-            if not gate(version, stats):
-                continue
-            try:
-                auxpow, _ = read_auxpow(raw, 80)
-            except (IndexError, struct.error, ValueError):
-                stats["skipped_parse_error"] += 1
-                continue
-
-            child_fields = parse_child_header(raw[:80], expected_hash_display=hashes[i])
-            row = parse_row(height, auxpow, child_fields)
-            stats["auxpow_blocks"] += 1
-            writer.writerow(row)
+    def process_range(bs: int, hashes: list[str], payloads: list) -> None:
+        for i, payload in enumerate(payloads):
+            row = block_processor(bs + i, hashes[i], payload, stats)
+            if row is not None:
+                writer.writerow(row)
 
     total = end - start
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -174,13 +304,14 @@ def run_extraction(
         for bs in range(start, end, batch_size):
             be = min(bs + batch_size, end)
             try:
-                extract_range(bs, be)
-            except ChildHeaderValidationError:
-                raise
+                hashes, payloads = fetch_range(bs, be)
             except Exception as e:
                 print(f"\n  ! batch {bs}-{be} failed: {e}; retrying individually")
                 for h in range(bs, be):
-                    extract_range(h, h + 1)
+                    h_hashes, h_payloads = fetch_range(h, h + 1)
+                    process_range(h, h_hashes, h_payloads)
+            else:
+                process_range(bs, hashes, payloads)
             processed += be - bs
             if processed % progress_interval < batch_size:
                 elapsed = time.time() - t0
@@ -199,6 +330,7 @@ def run_extraction(
                 )
                 f.flush()
 
+    reconcile_height_stats(stats, initial_total=initial_total, start=start, end=end)
     elapsed = time.time() - t0
     print(f"\nDone in {elapsed / 60:.1f}m")
     for k, v in stats.items():
@@ -241,17 +373,19 @@ def run_standard_extractor_cli(
     spec: ChainSpec,
     *,
     rpc,
-    gate: BlockGate,
+    gate: BlockGate | None = None,
     stats_keys: Sequence[str],
     block_fetch_method: str = "getblock",
     block_fetch_params: Callable[[str], list] = _default_block_fetch_params,
+    csv_columns: list[str] | None = None,
+    process_block: BlockProcessor | None = None,
     progress_extra: tuple | None = None,
     progress_interval: int = 10_000,
     batch_size: int = 100,
     description: str | None = None,
     scan_prefix: str = "Extracting AuxPoW",
 ) -> None:
-    """Thin raw-hex CLI. Does not build an ``RpcClient`` or read child-chain env.
+    """Thin extractor CLI. Does not build an ``RpcClient`` or read child-chain env.
 
     ``stats_keys`` is the insertion-order tuple the wrapper prints. A height
     that fails its individual retry aborts ``run_extraction``.
@@ -281,30 +415,42 @@ def run_standard_extractor_cli(
 
     start = args.start
     out_path = Path(args.output)
-    if args.resume and out_path.exists():
+    has_existing = args.resume and out_path.is_file() and out_path.stat().st_size > 0
+    if has_existing:
         resumed = resume_start(out_path, spec.height_column, args.start)
         if resumed > args.start:
             start = resumed
             print(f"Resuming from height {start}")
 
-    total = args.end - start
+    total = max(0, args.end - start)
     print(f"{scan_prefix}: {start:,} → {args.end - 1:,} ({total:,} blocks)")
 
     stats = {key: 0 for key in stats_keys}
-    append = args.resume and out_path.exists() and start > args.start
+    append = has_existing
+    columns = (
+        list(csv_columns)
+        if csv_columns is not None
+        else standard_auxpow_extraction_columns(spec.height_column)
+    )
 
-    def parse_row(height: int, auxpow: dict, child_fields: dict) -> dict:
-        return standard_auxpow_parse_row(
-            spec.height_column, height, auxpow, child_fields
-        )
+    parse_row: RowParser | None = None
+    if process_block is None:
 
+        def _parse_row(height: int, auxpow: dict, child_fields: dict) -> dict:
+            return standard_auxpow_parse_row(
+                spec.height_column, height, auxpow, child_fields
+            )
+
+        parse_row = _parse_row
+
+    extra_kwargs = {"process_block": process_block} if process_block is not None else {}
     run_extraction(
         rpc=rpc,
         start=start,
         end=args.end,
         batch_size=args.batch_size,
         output_path=out_path,
-        csv_columns=standard_auxpow_extraction_columns(spec.height_column),
+        csv_columns=columns,
         gate=gate,
         parse_row=parse_row,
         stats=stats,
@@ -313,4 +459,5 @@ def run_standard_extractor_cli(
         block_fetch_params=block_fetch_params,
         progress_extra=progress_extra,
         progress_interval=progress_interval,
+        **extra_kwargs,
     )

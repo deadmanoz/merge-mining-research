@@ -33,6 +33,18 @@ excluded), with batch-to-single-height RPC fallback and crash-consistent
 parent digest bytes to `hash_meets_btc_difficulty` and write sidecar CSVs
 atomically with LF line endings.
 
+Migrate `scripts/extract/extract_devcoin_auxpow.py`,
+`scripts/extract/extract_ixcoin_auxpow.py`, and
+`scripts/extract/extract_syscoin_auxpow.py` onto
+`extract_driver.run_standard_extractor_cli` so failed batch and per-height RPC
+retries abort non-zero instead of tallying skips into partial or header-only
+CSVs. Extend `extract_driver` with optional `process_block` and `csv_columns`
+hooks for decoded-JSON extractors, separate RPC batch fetches from row parsing
+during retries, preserve existing CSV rows on boundary `--resume` runs with
+`validate_append_schema`, fix Syscoin's malformed-`parentblock` double
+counting, and assert via `reconcile_height_stats` that scanned heights equal
+written plus skipped buckets.
+
 Harden RPC batch and error handling, coinbase marker parsing, pool attribution
 and Monitor normalization across the shared pipeline. Reject mismatched JSON-RPC
 batch counts or IDs in `BtcRpc.batch`, fail closed on non-`-5` RPC errors in
