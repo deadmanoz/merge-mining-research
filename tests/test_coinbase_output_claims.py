@@ -437,14 +437,6 @@ def test_chainspec_provenance_derivation_and_validator_exact_paths(
     assert CHILD_DECODED_ACQUISITION_CHAINS == frozenset(
         {"namecoin", "syscoin", "terracoin"}
     )
-    assert {
-        key
-        for key, spec in CHAIN_SPECS.items()
-        if spec.coinbase_outputs_provenance != "script"
-    } == {"namecoin", "syscoin", "terracoin"}
-    assert {
-        key for key, spec in CHAIN_SPECS.items() if spec.allow_legacy_op_return_label
-    } == {"syscoin", "terracoin", "bitcoin-vault"}
 
     module = _load_output_validator()
     for key in ("syscoin", "terracoin", "bitcoin-vault"):

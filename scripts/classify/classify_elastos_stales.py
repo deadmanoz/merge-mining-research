@@ -21,6 +21,7 @@ from stale_blocks_analysis.auxpow_parse import hash_meets_btc_difficulty
 from stale_blocks_analysis.btc_classify import (
     classify_candidates as _classify_candidates,
     derive_split_paths,
+    normalize_row_coinbase_outputs,
     output_columns,
     route_rejected_stale_rows,
     write_classifier_outputs,
@@ -29,7 +30,6 @@ from stale_blocks_analysis.btc_stale_validation import validate_stale_header_con
 from stale_blocks_analysis.btc_rpc import BtcRpc
 from stale_blocks_analysis.classifier_cli import add_rpc_args, rpc_from_args
 from stale_blocks_analysis.config import CHAIN_SPECS
-from stale_blocks_analysis.evidence_normalization import normalize_outputs_cell
 
 # --- Bitcoin Core RPC config ---
 BATCH_SIZE = 200
@@ -104,18 +104,16 @@ def main():
     valid = []
     total = 0
     with open(args.input) as f:
-        for row in csv.DictReader(f):
+        for row_number, row in enumerate(csv.DictReader(f), start=2):
             total += 1
             if hash_meets_target(row["btc_header_hex"]):
                 h = row["btc_header_hash"]
                 if h not in seen:
-                    if "coinbase_outputs" in row:
-                        raw_outputs = (row.get("coinbase_outputs") or "").strip()
-                        row["coinbase_outputs"] = (
-                            normalize_outputs_cell(raw_outputs, chain=_SPEC.key)
-                            if raw_outputs
-                            else ""
-                        )
+                    normalize_row_coinbase_outputs(
+                        row,
+                        chain=_SPEC.key,
+                        context=f"{_SPEC.key} classifier input row {row_number}",
+                    )
                     seen.add(h)
                     valid.append(row)
             if total % 500_000 == 0:

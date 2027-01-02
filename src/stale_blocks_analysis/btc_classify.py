@@ -591,6 +591,22 @@ def _normalize_coinbase_outputs_cell(
     return rendered
 
 
+def normalize_row_coinbase_outputs(
+    row: dict[str, Any],
+    *,
+    chain: str,
+    context: str,
+) -> None:
+    """Normalize an input row's ``coinbase_outputs`` field in place when present."""
+    _validate_chain_key(chain)
+    if "coinbase_outputs" in row:
+        row["coinbase_outputs"] = _normalize_coinbase_outputs_cell(
+            row.get("coinbase_outputs"),
+            chain=chain,
+            context=context,
+        )
+
+
 def write_classifier_outputs(
     all_results: list[dict],
     *,
@@ -826,12 +842,11 @@ def run_classifier(
             ):
                 btc_hash = parsed_header["hash"]
                 if btc_hash not in seen_hashes:
-                    if "coinbase_outputs" in row:
-                        row["coinbase_outputs"] = _normalize_coinbase_outputs_cell(
-                            row.get("coinbase_outputs"),
-                            chain=spec.key,
-                            context=f"{spec.key} classifier input row {row_number}",
-                        )
+                    normalize_row_coinbase_outputs(
+                        row,
+                        chain=spec.key,
+                        context=f"{spec.key} classifier input row {row_number}",
+                    )
                     seen_hashes.add(btc_hash)
                     valid_headers.append(row)
             elif keep_near:
@@ -839,12 +854,11 @@ def run_classifier(
                 # sibling evidence for shared-parent fork detection.
                 btc_hash = parsed_header["hash"]
                 if btc_hash and btc_hash not in seen_near:
-                    if "coinbase_outputs" in row:
-                        row["coinbase_outputs"] = _normalize_coinbase_outputs_cell(
-                            row.get("coinbase_outputs"),
-                            chain=spec.key,
-                            context=f"{spec.key} classifier input row {row_number}",
-                        )
+                    normalize_row_coinbase_outputs(
+                        row,
+                        chain=spec.key,
+                        context=f"{spec.key} classifier input row {row_number}",
+                    )
                     seen_near.add(btc_hash)
                     near_headers.append(row)
 

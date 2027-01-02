@@ -69,12 +69,17 @@ def _header_hash(header_hex: str) -> str:
     return hash_to_display_hex(hash_from_header_bytes(bytes.fromhex(header_hex)))
 
 
-def _passing_header(prev_display_hex: str, bits: int = REGTEST_BITS) -> tuple[str, str]:
-    """Return ``(header_hex, header_hash_display)`` for a PoW-passing header."""
+def _passing_header(
+    prev_display_hex: str, bits: int = REGTEST_BITS, *, n: int = 1
+) -> tuple[str, str]:
+    """Return ``(header_hex, header_hash_display)`` for the ``n``th PoW-passing header."""
+    found = 0
     for nonce in range(10_000):
         hx = _make_header(prev_display_hex, nonce, bits=bits)
         if _meets(hx):
-            return hx, _header_hash(hx)
+            found += 1
+            if found == n:
+                return hx, _header_hash(hx)
     raise AssertionError("no passing header found")
 
 
@@ -1459,31 +1464,21 @@ RETAINED_LEGACY_OUTPUT_REPLAY_CASES = (
 
 
 def _load_output_validator():
+    existing = sys.modules.get("validate_coinbase_outputs_under_test")
+    if existing is not None:
+        return existing
     path = (
         Path(__file__).resolve().parents[1]
         / "scripts/analysis/validate_coinbase_outputs.py"
     )
     spec = importlib.util.spec_from_file_location(
-        "validate_coinbase_outputs_for_btc_classify", path
+        "validate_coinbase_outputs_under_test", path
     )
     module = importlib.util.module_from_spec(spec)
     assert spec is not None and spec.loader is not None
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module
-
-
-def _nth_passing_header(
-    prev_display_hex: str, n: int = 1, bits: int = REGTEST_BITS
-) -> tuple[str, str]:
-    found = 0
-    for nonce in range(10_000):
-        hx = _make_header(prev_display_hex, nonce, bits=bits)
-        if _meets(hx):
-            found += 1
-            if found == n:
-                return hx, _header_hash(hx)
-    raise AssertionError("insufficient passing headers found")
 
 
 @pytest.mark.parametrize(
@@ -1511,11 +1506,11 @@ def test_run_classifier_normalizes_retained_legacy_coinbase_outputs_across_all_s
 
     prev_known = "aa" * 32
     prev_unknown = "bb" * 32
-    canon_hex, canon_hash = _nth_passing_header("01" * 32, 1)
-    empty_canon_hex, empty_canon_hash = _nth_passing_header("02" * 32, 1)
-    stale_hex, stale_hash = _nth_passing_header(prev_known, 1)
-    err_hex, err_hash = _nth_passing_header(prev_known, 2)
-    unk_hex, unk_hash = _nth_passing_header(prev_unknown, 1)
+    canon_hex, canon_hash = _passing_header("01" * 32)
+    empty_canon_hex, empty_canon_hash = _passing_header("02" * 32)
+    stale_hex, stale_hash = _passing_header(prev_known)
+    err_hex, err_hash = _passing_header(prev_known, n=2)
+    unk_hex, unk_hash = _passing_header(prev_unknown)
     near_hex = _make_header("cc" * 32, 0, bits=0x03000001)
     near_hash = _header_hash(near_hex)
 
