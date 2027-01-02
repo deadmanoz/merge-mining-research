@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+Extend `scripts/reports/emit_auxpow_chainid_sidecar.py` beyond the Namecoin
+`blk*.dat` family with multi-algo SHA-256d adapters (`myriadcoin`, `argentum`,
+and `bitmark`, gating algorithm bits before 80-byte pure-header slicing so
+Bitmark non-SHA-256d/Equihash headers are skipped cleanly), RPC and raw-blob
+adapters (`syscoin` across both pre-NEVM `0x10000104` and BIP9 `0x20100180`
+eras, `terracoin`, `emercoin` with its JSON PoS filter, `doichain`,
+`unobtanium`, `fractal` rejecting `0x2026` `CIndexerProof`, `elcash`, and
+`elastos` authenticating its 84-byte `BaseHeader` and display-order chain-merkle
+leaf), and Blockbook/raw-hex support for `bitcoin-vault` (`FAKE_AUXPOW_PREFORK_BLOCKS`
+excluded), with batch-to-single-height RPC fallback and crash-consistent
+`--resume` checkpointing. Fix `--self-target-pow-only` to pass internal-order
+parent digest bytes to `hash_meets_btc_difficulty` and write sidecar CSVs
+atomically with LF line endings.
+
 Harden RPC batch and error handling, coinbase marker parsing, pool attribution
 and Monitor normalization across the shared pipeline. Reject mismatched JSON-RPC
 batch counts or IDs in `BtcRpc.batch`, fail closed on non-`-5` RPC errors in
