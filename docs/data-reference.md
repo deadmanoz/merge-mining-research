@@ -113,13 +113,21 @@ survives only as `pkh(...)`. Terracoin's committed cells predate its
 hex-reading backfill, and the decode provably collapses P2PK: for BTC
 `...67a249`, Devcoin and Unobtanium hold output 1's raw P2PK script while the
 Terracoin decode rendered it as the P2PKH-form address of the same hash160.
-Bitcoin Vault binary-parses raw block hex, so its entries are exact scripts. Completeness is stated with this
+These acquisition classes (`script`, `child_decoded`, `child_decoded_filtered`)
+and the retained legacy `OP_RETURN` label exceptions are declared on
+`ChainSpec`. Bitcoin Vault stays on `script` provenance because no
+P2PK-to-address collapse was found in the retained corpus (binary parsing at
+acquisition alone does not guarantee this, as its historical formatter could
+collapse P2PK before discarding bytes). Completeness is stated with this
 marker rather than inferred from the rendering, because under one contract an
 address-only list no longer implies an address-filtered source.
 
-Producers emit this contract directly. The blkdat classifier requires complete
-exact output scripts before RPC or writes and normalizes every output split,
-so raw-script inventories need no subsequent rendering or recovery pass.
+Producers emit this contract directly. Both the blkdat classifier and the
+shared chain-aware classifier (`run_classifier` and
+`write_classifier_outputs`) normalize `coinbase_outputs` across every output
+split, and the blkdat classifier additionally requires complete exact output
+scripts before RPC or writes, so raw-script inventories need no subsequent
+rendering or recovery pass.
 `just validate-coinbase-outputs` verifies committed cells without rewriting them;
 a committed-data test also pins the invariant. Rendering preserves payout
 identity, order and amount.

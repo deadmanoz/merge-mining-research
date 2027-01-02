@@ -455,6 +455,14 @@ MIN_HEIGHT = 421_344  # epoch 209 (first DAA ≥ BIP 152 activation at 420,000)
 # child_nbits_from_header is false only when the target sits outside the
 # 80-byte child header (Xaya PowData). bits_source_is_decimal is true only
 # for Bitcoin Vault's decimal btc_bits; otherwise lowercase 8-char hex.
+# coinbase_outputs_provenance records whether historical cells came from
+# script bytes ("script"), a child node's address decode ("child_decoded"),
+# or an address-filtered child decode ("child_decoded_filtered"). Bitcoin
+# Vault stays "script" because no P2PK-to-address collapse was found in the
+# retained corpus (binary parsing at acquisition alone does not guarantee
+# this, as its historical formatter could collapse P2PK before discarding
+# bytes). allow_legacy_op_return_label marks committed validated_csv files
+# that retain bare OP_RETURN labels where nulldata payload bytes were lost.
 
 
 @dataclass(frozen=True)
@@ -472,6 +480,10 @@ class ChainSpec:
     validated_csv: Path
     child_nbits_from_header: bool = True
     bits_source_is_decimal: bool = False
+    coinbase_outputs_provenance: Literal[
+        "script", "child_decoded", "child_decoded_filtered"
+    ] = "script"
+    allow_legacy_op_return_label: bool = False
 
 
 def _chain_input_csv(key: str) -> Path:
@@ -506,6 +518,7 @@ CHAIN_SPECS: dict[str, ChainSpec] = {
         input_csv=_chain_input_csv("namecoin"),
         output_csv=_chain_output_csv("namecoin"),
         validated_csv=AUXPOW_CSV,
+        coinbase_outputs_provenance="child_decoded_filtered",
     ),
     "geistgeld": ChainSpec(
         key="geistgeld",
@@ -660,6 +673,8 @@ CHAIN_SPECS: dict[str, ChainSpec] = {
         input_csv=_chain_input_csv("terracoin"),
         output_csv=_chain_output_csv("terracoin"),
         validated_csv=TERRACOIN_CSV,
+        coinbase_outputs_provenance="child_decoded",
+        allow_legacy_op_return_label=True,
     ),
     "rsk": ChainSpec(
         key="rsk",
@@ -742,6 +757,8 @@ CHAIN_SPECS: dict[str, ChainSpec] = {
         input_csv=_chain_input_csv("syscoin"),
         output_csv=_chain_output_csv("syscoin"),
         validated_csv=SYSCOIN_CSV,
+        coinbase_outputs_provenance="child_decoded",
+        allow_legacy_op_return_label=True,
     ),
     "hathor": ChainSpec(
         key="hathor",
@@ -765,6 +782,7 @@ CHAIN_SPECS: dict[str, ChainSpec] = {
         output_csv=_chain_output_csv("bitcoin-vault"),
         validated_csv=BITCOIN_VAULT_CSV,
         bits_source_is_decimal=True,
+        allow_legacy_op_return_label=True,
     ),
     "elcash": ChainSpec(
         key="elcash",

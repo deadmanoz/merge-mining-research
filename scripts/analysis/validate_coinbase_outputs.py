@@ -11,11 +11,19 @@ from stale_blocks_analysis.coinbase_output_claims import (
     parse_coinbase_output_claims,
     render_coinbase_outputs_column,
 )
-from stale_blocks_analysis.config import DATA_DIR
+from stale_blocks_analysis.config import CHAIN_SPECS, DATA_DIR
 
 OP_RETURN_LABEL = "OP_RETURN"
-# These retained datasets do not contain the nulldata payload bytes.
-LEGACY_OP_RETURN_LABEL = {"terracoin", "bitcoin-vault", "syscoin"}
+LEGACY_OP_RETURN_VALIDATED_PATHS = frozenset(
+    spec.validated_csv.resolve()
+    for spec in CHAIN_SPECS.values()
+    if spec.allow_legacy_op_return_label
+)
+
+
+def _allows_legacy_op_return_label(path: Path) -> bool:
+    """True only for exact committed validated_csv paths flagged on ChainSpec."""
+    return path.resolve() in LEGACY_OP_RETURN_VALIDATED_PATHS
 
 
 def split_entries(cell: str) -> list[str]:
@@ -91,7 +99,7 @@ def cell_problems(path: Path, cell: str) -> list[str]:
         parse_coinbase_output_claims(cell)
     except ValueError as exc:
         problems.append(f"{path.name}: cell does not parse: {exc}")
-    allow_label = any(chain in path.name for chain in LEGACY_OP_RETURN_LABEL)
+    allow_label = _allows_legacy_op_return_label(path)
     bad = [
         entry
         for entry in entries

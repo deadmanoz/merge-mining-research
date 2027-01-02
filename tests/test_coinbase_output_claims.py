@@ -11,6 +11,8 @@ from pathlib import Path
 import pytest
 
 from stale_blocks_analysis.coinbase_output_claims import (
+    CHILD_DECODED_ACQUISITION_CHAINS,
+    FILTERED_ACQUISITION_CHAINS,
     CoinbaseOutputClaim,
     coinbase_output_claims_refine,
     merge_coinbase_output_claim_sets,
@@ -18,6 +20,7 @@ from stale_blocks_analysis.coinbase_output_claims import (
     render_coinbase_output_claims,
     render_coinbase_outputs_column,
 )
+from stale_blocks_analysis.config import CHAIN_SPECS, DATA_DIR
 
 PAYOUT_SCRIPT = "76a914fb37342f6275b13936799def06f2eb4c0f20151588ac"
 NAMECOIN_P2PK_ADDRESS = "~MwSW8YTckP6AkvuSSm9SvaX4grKYJBRtxq"
@@ -425,3 +428,26 @@ def test_validator_rejects_reintroduced_filtered_loader_outputs() -> None:
     assert module.cell_problems(
         Path("namecoin_validated_stales.csv"), "~pkh(" + "11" * 20 + ")"
     ) == ["namecoin_validated_stales.csv: filtered output projection in loader data"]
+
+
+def test_chainspec_provenance_derivation_and_validator_exact_paths(
+    tmp_path: Path,
+) -> None:
+    assert FILTERED_ACQUISITION_CHAINS == frozenset({"namecoin"})
+    assert CHILD_DECODED_ACQUISITION_CHAINS == frozenset(
+        {"namecoin", "syscoin", "terracoin"}
+    )
+
+    module = _load_output_validator()
+    for key in ("syscoin", "terracoin", "bitcoin-vault"):
+        assert module.cell_problems(CHAIN_SPECS[key].validated_csv, "OP_RETURN:0") == []
+
+    for rejected_path in (
+        CHAIN_SPECS["namecoin"].validated_csv,
+        DATA_DIR / "validated-stales" / "not_terracoin_validated_stales.csv",
+        Path("my_syscoin_backup.csv"),
+        tmp_path / "terracoin_validated_stales.csv",
+    ):
+        assert module.cell_problems(rejected_path, "OP_RETURN:0") == [
+            f"{rejected_path.name}: non-canonical entries ['OP_RETURN:0']"
+        ]

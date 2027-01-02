@@ -14,6 +14,7 @@ from .bitcoin_binary import (
     canonical_output_token,
     parse_coinbase_tx,
 )
+from .config import CHAIN_SPECS
 
 _P2PKH_VERSIONS = frozenset({0, 52, 63})  # Bitcoin, Namecoin, Syscoin
 _P2SH_VERSIONS = frozenset({5, 13})  # Bitcoin, Namecoin
@@ -27,7 +28,11 @@ _P2SH_VERSIONS = frozenset({5, 13})  # Bitcoin, Namecoin
 # The accepted Namecoin loader was restored from raw scripts in issue #52.
 # Keep this historical acquisition rule for legacy inventory/snapshot cells;
 # restored canonical cells explicitly carry exact positions and scripts.
-FILTERED_ACQUISITION_CHAINS = frozenset({"namecoin"})
+FILTERED_ACQUISITION_CHAINS = frozenset(
+    key
+    for key, spec in CHAIN_SPECS.items()
+    if spec.coinbase_outputs_provenance == "child_decoded_filtered"
+)
 
 # Chains whose legacy cells carry the child node's *decoded addresses* rather
 # than script bytes we hold. Such a decode renders a P2PK output as the same
@@ -35,9 +40,15 @@ FILTERED_ACQUISITION_CHAINS = frozenset({"namecoin"})
 # decode of BTC 00000000...67a249's output 1 collapses the P2PK script that
 # Devcoin and Unobtanium hold in raw hex to 1Kz5Qa...), so an address in a
 # legacy cell establishes only the recipient hash160 even in Bitcoin's own
-# version-0 form. Bitcoin Vault is deliberately absent: its extraction
-# binary-parses raw block hex, so its addresses render scripts it holds.
-CHILD_DECODED_ACQUISITION_CHAINS = frozenset({"namecoin", "syscoin", "terracoin"})
+# version-0 form. Bitcoin Vault stays on "script" provenance because no
+# P2PK-to-address collapse was found in the retained corpus (binary parsing
+# at acquisition alone does not guarantee this, as its historical formatter
+# could collapse P2PK before discarding bytes).
+CHILD_DECODED_ACQUISITION_CHAINS = frozenset(
+    key
+    for key, spec in CHAIN_SPECS.items()
+    if spec.coinbase_outputs_provenance in {"child_decoded", "child_decoded_filtered"}
+)
 # Legacy RPC producers wrote ``<scriptPubKey.type>:<value>`` placeholders for
 # addressless outputs. Template types imply a script prefix, which preserves
 # more than an amount-only claim; the rest establish only the amount. The

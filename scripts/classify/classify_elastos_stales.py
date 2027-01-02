@@ -21,6 +21,7 @@ from stale_blocks_analysis.auxpow_parse import hash_meets_btc_difficulty
 from stale_blocks_analysis.btc_classify import (
     classify_candidates as _classify_candidates,
     derive_split_paths,
+    normalize_row_coinbase_outputs,
     output_columns,
     route_rejected_stale_rows,
     write_classifier_outputs,
@@ -28,15 +29,17 @@ from stale_blocks_analysis.btc_classify import (
 from stale_blocks_analysis.btc_stale_validation import validate_stale_header_context
 from stale_blocks_analysis.btc_rpc import BtcRpc
 from stale_blocks_analysis.classifier_cli import add_rpc_args, rpc_from_args
+from stale_blocks_analysis.config import CHAIN_SPECS
 
 # --- Bitcoin Core RPC config ---
 BATCH_SIZE = 200
+_SPEC = CHAIN_SPECS["elastos"]
 
 # Use the same canonical classifier schema as every other AuxPoW chain. The
 # archived Elastos extract predates child-header capture, so its child fields
 # are empty until the authenticated recovery sidecar hydrates them, but the
 # classifier must still preserve the uniform output contract from a clean run.
-OUTPUT_COLUMNS = output_columns("ela_height")
+OUTPUT_COLUMNS = output_columns(_SPEC.height_column)
 
 
 def hash_meets_target(header_hex: str) -> bool:
@@ -101,11 +104,16 @@ def main():
     valid = []
     total = 0
     with open(args.input) as f:
-        for row in csv.DictReader(f):
+        for row_number, row in enumerate(csv.DictReader(f), start=2):
             total += 1
             if hash_meets_target(row["btc_header_hex"]):
                 h = row["btc_header_hash"]
                 if h not in seen:
+                    normalize_row_coinbase_outputs(
+                        row,
+                        chain=_SPEC.key,
+                        context=f"{_SPEC.key} classifier input row {row_number}",
+                    )
                     seen.add(h)
                     valid.append(row)
             if total % 500_000 == 0:
@@ -223,6 +231,7 @@ def main():
         unknown_path=unknown_path,
         validated_path=args.validated_output,
         error_block_path=error_block_path,
+        chain=_SPEC.key,
     )
     print(
         f"  {args.output} → {counts['stale']} stale "

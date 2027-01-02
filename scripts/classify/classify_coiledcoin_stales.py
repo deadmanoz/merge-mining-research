@@ -221,6 +221,7 @@ def main():
         unknown_path=unknown_path,
         validated_path=args.validated_output,
         error_block_path=error_block_path,
+        chain=_SPEC.key,
     )
     print(
         f"\nWrote {counts['stale']} stale / {counts['unknown']} unknown / "

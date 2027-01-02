@@ -331,6 +331,7 @@ def main() -> int:
         unknown_path=unknown_path,
         validated_path=str(args.validated_output),
         error_block_path=error_block_path,
+        chain=_SPEC.key,
     )
     stales = [r for r in all_results if r["classification"] == "stale"]
     unknown_rows = [r for r in all_results if r["classification"] == "unknown"]
