@@ -11,11 +11,10 @@ commitments, mask the full 44-byte AuxPoW span when scanning scriptSig extras,
 parse multi-push `OP_RETURN` payloads, and classify truncated VCash and RSK
 commitments explicitly. Support 32-byte witness v0 P2WSH and v1 P2TR payout
 scripts and longest-first runtime tag ordering in `pool_identification`, remove
-import-time directory creation from `attribution`, enforce the error-catalogue
-exclusion gate in `hathor_classify` and the `UNKNOWN:` Phase-3 abort gate across
-per-chain classifier wrappers, include standard coinbase-bearing chains in
-relevance BIP34 height extraction while keeping PowData synthetic-parent chains
-excluded, sum `publication_exclusions` across split Monitor sources, and hydrate
+import-time directory creation from `attribution`, enforce the error-catalogue exclusion gate in `hathor_classify` and the
+`UNKNOWN:` Phase-3 abort gate across per-chain classifier wrappers, pass
+`attribution_mode="rest"` for Hathor in relevance classification,
+sum `publication_exclusions` across split Monitor sources, and hydrate
 blank canonical Bitcoin heights from committed canonical companions. Reconcile
 published counts, 28-chain chronological positions, Qbit canonical companion
 inventory documentation and the offline vs transient `time-too-new`
