@@ -16,12 +16,12 @@ import os
 import time
 from pathlib import Path
 
-
 # Repo `src/` is on sys.path when installed via `pip install -e .`; these
 # shared modules are pure-stdlib and safe to import on the archival host.
-from stale_blocks_analysis.child_rpc import RpcClient
+from stale_blocks_analysis import extract_driver
 from stale_blocks_analysis.auxpow_parse import parse_parent_header
 from stale_blocks_analysis.bitcoin_binary import format_outputs_canonical
+from stale_blocks_analysis.child_rpc import RpcClient
 from stale_blocks_analysis.coinbase_markers import parse_bip34_height
 from stale_blocks_analysis.rpc_env import load_local_rpc_env, rpc_auth_from_env
 
@@ -61,56 +61,78 @@ def rpc() -> RpcClient:
 
 def get_chain_tip() -> int:
     """Get the current Syscoin chain tip height."""
-    call = [{"jsonrpc": "1.0", "id": 0, "method": "getblockcount", "params": []}]
-    return rpc().batch(call)[0]["result"]
+    return extract_driver.get_chain_tip(rpc())
 
 
-def extract_range(start: int, end: int, writer: csv.DictWriter, stats: dict):
-    """Extract AuxPoW data for a range of Syscoin block heights."""
-    # Step 1: batch getblockhash
+def _fetch_range(start: int, end: int) -> list[dict]:
+    """Batch ``getblockhash`` and ``getblock <hash> 1`` for heights ``[start, end)``."""
+    client = rpc()
     hash_calls = [
         {"jsonrpc": "1.0", "id": i, "method": "getblockhash", "params": [h]}
         for i, h in enumerate(range(start, end))
     ]
-    hash_results = rpc().batch(hash_calls)
-    # Sort by id to maintain order
-    hash_results.sort(key=lambda x: x["id"])
-    hashes = [r["result"] for r in hash_results]
+    hashes = extract_driver.checked_batch_results(
+        client, hash_calls, method="getblockhash", start_height=start
+    )
+    for j, block_hash in enumerate(hashes):
+        if not isinstance(block_hash, str) or not block_hash:
+            raise RuntimeError(
+                f"getblockhash returned invalid hash at height {start + j}: {block_hash!r}"
+            )
 
-    # Step 2: batch getblock
     block_calls = [
         {"jsonrpc": "1.0", "id": i, "method": "getblock", "params": [h, 1]}
         for i, h in enumerate(hashes)
     ]
-    block_results = rpc().batch(block_calls)
-    block_results.sort(key=lambda x: x["id"])
+    blocks = extract_driver.checked_batch_results(
+        client, block_calls, method="getblock", start_height=start
+    )
+    for j, block in enumerate(blocks):
+        if not isinstance(block, dict):
+            raise RuntimeError(
+                f"getblock returned invalid block payload at height {start + j}: {block!r}"
+            )
+    return blocks
 
-    # Step 3: extract AuxPoW data
-    for i, br in enumerate(block_results):
+
+def _process_range(
+    start: int, blocks: list[dict], writer: csv.DictWriter, stats: dict
+) -> None:
+    """Write AuxPoW rows for fetched Syscoin blocks and tally every height once."""
+    for i, block in enumerate(blocks):
         height = start + i
-        block = br["result"]
         auxpow = block.get("auxpow")
 
-        if not auxpow or len(auxpow) == 0:
+        if not isinstance(auxpow, dict) or not auxpow:
             stats["skipped_no_auxpow"] += 1
             continue
 
-        stats["auxpow_blocks"] += 1
-
-        # Parse parent block header
         parent_hex = auxpow.get("parentblock", "")
-        if not parent_hex or len(parent_hex) != 160:
+        parent_raw = b""
+        if isinstance(parent_hex, str) and len(parent_hex) == 160:
+            try:
+                parent_raw = bytes.fromhex(parent_hex)
+            except ValueError:
+                parent_raw = b""
+        if len(parent_raw) != 80:
             stats["skipped_bad_header"] += 1
             continue
 
-        header = parse_parent_header(bytes.fromhex(parent_hex))
+        header = parse_parent_header(parent_raw)
 
-        # Extract coinbase data
-        tx = auxpow.get("tx", {})
-        vin = tx.get("vin", [])
-        vout = tx.get("vout", [])
+        tx = auxpow.get("tx")
+        if not isinstance(tx, dict):
+            tx = {}
+        vin = tx.get("vin")
+        if not isinstance(vin, list):
+            vin = []
+        vout = tx.get("vout")
+        if not isinstance(vout, list):
+            vout = []
 
-        scriptsig = vin[0].get("coinbase", "") if vin else ""
+        first_vin = vin[0] if vin and isinstance(vin[0], dict) else {}
+        raw_scriptsig = first_vin.get("coinbase", "")
+        scriptsig = raw_scriptsig if isinstance(raw_scriptsig, str) else ""
         try:
             btc_height = parse_bip34_height(bytes.fromhex(scriptsig))
         except ValueError:
@@ -130,16 +152,23 @@ def extract_range(start: int, end: int, writer: csv.DictWriter, stats: dict):
                 "btc_header_hex": parent_hex,
             }
         )
+        stats["auxpow_blocks"] += 1
 
 
-def main():
+def extract_range(start: int, end: int, writer: csv.DictWriter, stats: dict) -> None:
+    """Extract AuxPoW data for a range of Syscoin block heights."""
+    blocks = _fetch_range(start, end)
+    _process_range(start, blocks, writer, stats)
+
+
+def main(argv: list[str] | None = None) -> None:
     """Parse CLI args, extract Syscoin's AuxPoW range in batches, and
     write the output CSV.
 
     Resolves ``--end`` to the current chain tip when omitted, resumes from
     the last recorded height in an existing output file when ``--resume``
-    is set, retries a failed batch one block at a time before giving up on
-    it, and prints periodic progress/ETA plus a final summary.
+    is set, retries a failed RPC batch one height at a time (aborting if an
+    individual height retry fails), and reconciles per-height bucket totals.
     """
     parser = argparse.ArgumentParser(description="Extract Bitcoin AuxPoW from Syscoin")
     parser.add_argument(
@@ -158,35 +187,33 @@ def main():
     parser.add_argument(
         "--resume", action="store_true", help="Resume from last line of existing output"
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     if args.end is None:
         args.end = get_chain_tip() + 1
         print(f"Chain tip: {args.end - 1}")
 
     start = args.start
-    if args.resume and Path(args.output).exists():
-        # Find last sys_height in existing CSV
-        with open(args.output) as f:
-            last_line = None
-            for line in f:
-                last_line = line
-            if last_line and not last_line.startswith("sys_height"):
-                last_height = int(last_line.split(",")[0])
-                start = last_height + 1
-                print(f"Resuming from height {start}")
+    out_path = Path(args.output)
+    if args.resume and out_path.exists():
+        if out_path.stat().st_size > 0:
+            extract_driver.validate_append_schema(out_path, CSV_COLUMNS)
+        resumed = extract_driver.resume_start(out_path, "sys_height", args.start)
+        if resumed > args.start:
+            start = resumed
+            print(f"Resuming from height {start}")
 
     total = args.end - start
     print(f"Extracting AuxPoW: heights {start} to {args.end - 1} ({total:,} blocks)")
 
     stats = {"auxpow_blocks": 0, "skipped_no_auxpow": 0, "skipped_bad_header": 0}
-    mode = (
-        "a"
-        if args.resume and Path(args.output).exists() and start > args.start
-        else "w"
-    )
+    initial_total = sum(stats.values())
+    mode = "a" if args.resume and out_path.exists() and start > args.start else "w"
+    if mode == "a":
+        extract_driver.validate_append_schema(out_path, CSV_COLUMNS)
 
-    with open(args.output, mode, newline="") as f:
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(out_path, mode, newline="") as f:
         writer = csv.DictWriter(f, fieldnames=CSV_COLUMNS)
         if mode == "w":
             writer.writeheader()
@@ -198,16 +225,14 @@ def main():
             batch_end = min(batch_start + args.batch_size, args.end)
 
             try:
-                extract_range(batch_start, batch_end, writer, stats)
+                blocks = _fetch_range(batch_start, batch_end)
             except Exception as e:
                 print(f"\nError at heights {batch_start}-{batch_end}: {e}")
-                print(f"Retrying individually...")
+                print("Retrying individually...")
                 for h in range(batch_start, batch_end):
-                    try:
-                        extract_range(h, h + 1, writer, stats)
-                    except Exception as e2:
-                        print(f"  Failed height {h}: {e2}")
-                        stats["skipped_bad_header"] += 1
+                    extract_range(h, h + 1, writer, stats)
+            else:
+                _process_range(batch_start, blocks, writer, stats)
 
             processed += batch_end - batch_start
 
@@ -223,9 +248,11 @@ def main():
                     f"ETA: {eta / 60:.0f}m",
                     flush=True,
                 )
-                # Flush CSV periodically
                 f.flush()
 
+    extract_driver.reconcile_height_stats(
+        stats, initial_total=initial_total, start=start, end=args.end
+    )
     elapsed = time.time() - t_start
     print(f"\nDone in {elapsed / 60:.1f} minutes")
     print(f"  AuxPoW blocks extracted: {stats['auxpow_blocks']:,}")

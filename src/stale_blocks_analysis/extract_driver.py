@@ -17,7 +17,6 @@ from pathlib import Path
 from typing import Callable, Sequence
 
 from .auxpow_parse import (
-    ChildHeaderValidationError,
     parse_child_header,
     parse_coinbase_height,
     parse_parent_header,
@@ -48,11 +47,65 @@ def _default_block_fetch_params(block_hash: str) -> list:
     return [block_hash, False]
 
 
+def checked_batch_results(
+    rpc,
+    calls: list[dict],
+    *,
+    method: str,
+    start_height: int | None = None,
+) -> list:
+    """Validate batch count, call IDs, and per-item RPC errors; return ordered results."""
+    if not calls:
+        return []
+    responses = rpc.batch(calls)
+    if not isinstance(responses, list) or len(responses) != len(calls):
+        got = (
+            len(responses) if isinstance(responses, list) else type(responses).__name__
+        )
+        raise RuntimeError(
+            f"{method} batch count mismatch: sent {len(calls)} calls, got {got}"
+        )
+    if any(not isinstance(item, dict) or "id" not in item for item in responses):
+        raise RuntimeError(f"{method} batch response contains malformed item")
+    expected_ids = sorted(call["id"] for call in calls)
+    if sorted(item["id"] for item in responses) != expected_ids:
+        raise RuntimeError(
+            f"{method} batch response IDs do not match requested call IDs"
+        )
+    ordered = sorted(responses, key=lambda x: x["id"])
+    for j, item in enumerate(ordered):
+        if item.get("error") is not None:
+            if start_height is None:
+                raise RuntimeError(f"{method} failed: {item['error']}")
+            raise RuntimeError(
+                f"{method} failed at height {start_height + j}: {item['error']}"
+            )
+    return [item.get("result") for item in ordered]
+
+
+def reconcile_height_stats(
+    stats: dict, *, initial_total: int, start: int, end: int
+) -> None:
+    """Require net height tallies across ``stats`` to equal ``end - start``."""
+    expected = end - start
+    tallied = sum(stats.values()) - initial_total
+    if tallied != expected:
+        raise RuntimeError(
+            f"height accounting mismatch over [{start}, {end}): "
+            f"tallied {tallied} heights across {stats}, expected {expected}"
+        )
+
+
 def get_chain_tip(rpc) -> int:
     """Tip height from one ``getblockcount`` batch."""
-    return rpc.batch(
-        [{"jsonrpc": "1.0", "id": 0, "method": "getblockcount", "params": []}]
-    )[0]["result"]
+    tip = checked_batch_results(
+        rpc,
+        [{"jsonrpc": "1.0", "id": 0, "method": "getblockcount", "params": []}],
+        method="getblockcount",
+    )[0]
+    if not isinstance(tip, int) or isinstance(tip, bool):
+        raise RuntimeError(f"getblockcount returned invalid tip height: {tip!r}")
+    return tip
 
 
 def resume_start(output_path: Path, height_column: str, default_start: int) -> int:
@@ -102,26 +155,29 @@ def run_extraction(
 
     ``gate`` returning False skips the block after it tallies its own reason.
     A malformed AuxPoW is ``skipped_parse_error``. Only a passing gate reaches
-    child-header authentication. A failed batch is retried one height at a
+    child-header authentication. A failed RPC batch is retried one height at a
     time; a height that fails its individual retry aborts the extraction.
-    Append mode requires the existing header to match ``csv_columns``.
+    Append mode requires the existing header to match ``csv_columns``, and net
+    height tallies across ``stats`` must reconcile to ``end - start``.
     """
     mode = "a" if append else "w"
     if append:
         validate_append_schema(output_path, csv_columns)
+    initial_total = sum(stats.values())
 
-    def extract_range(bs: int, be: int) -> None:
+    def fetch_range(bs: int, be: int) -> tuple[list[str], list]:
         hash_calls = [
             {"jsonrpc": "1.0", "id": i, "method": "getblockhash", "params": [h]}
             for i, h in enumerate(range(bs, be))
         ]
-        hash_results = sorted(rpc.batch(hash_calls), key=lambda x: x["id"])
-        for j, item in enumerate(hash_results):
-            if item.get("error") is not None:
+        hashes = checked_batch_results(
+            rpc, hash_calls, method="getblockhash", start_height=bs
+        )
+        for j, block_hash in enumerate(hashes):
+            if not isinstance(block_hash, str) or not block_hash:
                 raise RuntimeError(
-                    f"getblockhash failed at height {bs + j}: {item['error']}"
+                    f"getblockhash returned invalid hash at height {bs + j}: {block_hash!r}"
                 )
-        hashes = [r["result"] for r in hash_results]
 
         block_calls = [
             {
@@ -132,19 +188,21 @@ def run_extraction(
             }
             for i, h in enumerate(hashes)
         ]
-        block_results = sorted(rpc.batch(block_calls), key=lambda x: x["id"])
-        for j, item in enumerate(block_results):
-            if item.get("error") is not None:
-                raise RuntimeError(
-                    f"{block_fetch_method} failed at height {bs + j}: {item['error']}"
-                )
-        hex_blocks = [r["result"] for r in block_results]
+        hex_blocks = checked_batch_results(
+            rpc, block_calls, method=block_fetch_method, start_height=bs
+        )
+        return hashes, hex_blocks
 
+    def process_range(bs: int, hashes: list[str], hex_blocks: list) -> None:
         for i, hx in enumerate(hex_blocks):
             height = bs + i
             if not hx:
                 stats["skipped_empty"] += 1
                 continue
+            if not isinstance(hx, str):
+                raise RuntimeError(
+                    f"{block_fetch_method} returned non-string block payload at height {height}: {type(hx).__name__}"
+                )
             raw = bytes.fromhex(hx)
             if len(raw) < 80:
                 stats["skipped_short"] += 1
@@ -174,13 +232,14 @@ def run_extraction(
         for bs in range(start, end, batch_size):
             be = min(bs + batch_size, end)
             try:
-                extract_range(bs, be)
-            except ChildHeaderValidationError:
-                raise
+                hashes, hex_blocks = fetch_range(bs, be)
             except Exception as e:
                 print(f"\n  ! batch {bs}-{be} failed: {e}; retrying individually")
                 for h in range(bs, be):
-                    extract_range(h, h + 1)
+                    h_hashes, h_blocks = fetch_range(h, h + 1)
+                    process_range(h, h_hashes, h_blocks)
+            else:
+                process_range(bs, hashes, hex_blocks)
             processed += be - bs
             if processed % progress_interval < batch_size:
                 elapsed = time.time() - t0
@@ -199,6 +258,7 @@ def run_extraction(
                 )
                 f.flush()
 
+    reconcile_height_stats(stats, initial_total=initial_total, start=start, end=end)
     elapsed = time.time() - t0
     print(f"\nDone in {elapsed / 60:.1f}m")
     for k, v in stats.items():
