@@ -305,7 +305,7 @@ analysis over those labels lives in the companion `stale_rate_analysis` repo
   contemporaneous rule explicitly. From heights 363,725 and 388,381, the
   version must also meet BIP66's minimum 3 and BIP65's minimum 4 respectively.
   The error-blocks dataset (`data/error-blocks/error_blocks.csv`) removes 55
-  historical consensus-invalid candidates. RSK cannot
+  consensus-invalid candidates (53 historical and 2 live captures). RSK cannot
   expose the coinbase field because its proof stores a midstate-compressed
   coinbase, so its matching exclusions are applied by exact cross-chain
   identity.

@@ -3,8 +3,8 @@
 
 Reads the consolidated committed dataset
 ``data/error-blocks/error_blocks.csv`` and writes one CSV per chain under
-``results/analysis/error-blocks/by-chain/``. A row appears in each chain that
-witnessed it, keyed off the pipe-joined ``source_chains`` column; the
+``results/analysis/error-blocks/by-chain/``. A row appears in each chain
+recorded against it, keyed off the pipe-joined ``source_chains`` column; the
 per-chain ``source_child_observations`` entry for that chain is surfaced as a
 convenience column.
 
@@ -101,7 +101,7 @@ def build_by_chain_views(
     dataset: Path = ERROR_BLOCKS_CSV,
     output_dir: Path = DEFAULT_OUTPUT_DIR,
 ) -> dict[str, int]:
-    """Write one CSV per witnessing chain; return ``{chain: row_count}``."""
+    """Write one CSV per recorded source chain; return ``{chain: row_count}``."""
     with dataset.open(newline="") as f:
         reader = csv.DictReader(f)
         fieldnames = list(reader.fieldnames or [])

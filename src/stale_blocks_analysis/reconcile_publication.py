@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import re
+import subprocess
 from collections import Counter, defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -304,6 +307,101 @@ def partition_ancestry_rows(
         else:
             unpublishable.append(row)
     return accepted, unpublishable, error_candidates
+
+
+# Private-IPv4 portion of justfile check-leaks; the preceding [A-Za-z0-9._-]
+# label charset gate already rejects '/'-paths, multi-word phrases, and CIDRs.
+_LEAK_BASELINE_RE = re.compile(
+    r"(^|[^0-9.])(192\.168\.|10\.(0\.0|10|20|21|22)\.|"
+    r"100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.)[0-9]"
+)
+_DISALLOWED_RPC_SOURCE_LABEL_MSG = (
+    "--rpc-source-label matched a disallowed private-infrastructure token; "
+    "use a stable non-secret role label such as 'core-reference'"
+)
+
+
+def _default_leak_tokens_paths() -> tuple[Path, ...]:
+    """Return candidate .leak-tokens files for this checkout and any primary worktree."""
+    direct = PROJECT_ROOT / ".leak-tokens"
+    try:
+        if not (PROJECT_ROOT / ".git").is_file():
+            return (direct,)
+        completed = subprocess.run(
+            ["git", "-C", str(PROJECT_ROOT), "rev-parse", "--git-common-dir"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        raw_common = completed.stdout.strip()
+        if not raw_common:
+            raise ValueError(
+                "unable to resolve git common directory for .leak-tokens lookup"
+            )
+        common_dir = (PROJECT_ROOT / raw_common).resolve()
+        resolved_root = PROJECT_ROOT.resolve()
+    except (OSError, subprocess.CalledProcessError, UnicodeDecodeError):
+        raise ValueError(
+            "unable to resolve git common directory for .leak-tokens lookup"
+        ) from None
+    if common_dir.name == ".git" and common_dir.parent != resolved_root:
+        return (direct, common_dir.parent / ".leak-tokens")
+    return (direct,)
+
+
+def _posix_ere_matches(pattern: str, label: str, *, line_number: int) -> bool:
+    """Evaluate one .leak-tokens line with POSIX extended-regex semantics (grep -E)."""
+    try:
+        completed = subprocess.run(
+            ["grep", "-E", "-q", "-e", pattern],
+            input=f"{label}\n",
+            text=True,
+            capture_output=True,
+            env={**os.environ, "LC_ALL": "C"},
+            check=False,
+        )
+    except OSError:
+        raise ValueError(
+            "unable to run POSIX extended-regex matcher for .leak-tokens"
+        ) from None
+    if completed.returncode == 0:
+        return True
+    if completed.returncode == 1:
+        return False
+    raise ValueError(
+        f"invalid private-infrastructure leak-token regex at line {line_number}"
+    ) from None
+
+
+def validate_publication_rpc_source_label(
+    label: str,
+    *,
+    leak_tokens_path: Path | None = None,
+) -> None:
+    """Reject publication RPC labels matching check-leaks or .leak-tokens."""
+    if "\n" in label or "\r" in label or _LEAK_BASELINE_RE.search(label):
+        raise ValueError(_DISALLOWED_RPC_SOURCE_LABEL_MSG)
+    candidates = (
+        (leak_tokens_path,)
+        if leak_tokens_path is not None
+        else _default_leak_tokens_paths()
+    )
+    for path in candidates:
+        try:
+            try:
+                path.lstat()
+            except FileNotFoundError:
+                continue
+            raw = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            raise ValueError(
+                "unable to read private-infrastructure .leak-tokens file"
+            ) from None
+        for line_number, line in enumerate(raw.splitlines(), start=1):
+            if not line.strip() or line.lstrip().startswith("#"):
+                continue
+            if _posix_ere_matches(line, label, line_number=line_number):
+                raise ValueError(_DISALLOWED_RPC_SOURCE_LABEL_MSG)
 
 
 def validate_output_mode(

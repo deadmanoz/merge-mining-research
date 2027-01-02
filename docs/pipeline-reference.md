@@ -137,10 +137,11 @@ Source coordinates beneath the selected `--data-dir` retain their logical
 `data/` paths before archive symlinks are resolved. Moving a staging directory
 does not change witness provenance; genuinely external paths use the shared
 archive redaction convention. Reads and source digests still use the actual files.
-Publication requires a stable, non-secret `--rpc-source-label`; use the
-configured Bitcoin Core node's durable inventory name (for example,
-`core-reference`), not a hostname containing credentials or a transient tunnel
-address. The parent verdict persists it as `bitcoin-core-rpc:<label>`.
+Publication requires `--rpc-source-label`: use a stable non-secret role label
+such as `core-reference`, never credentials, a private hostname, or a transient
+tunnel address (publication rejects labels matching the `check-leaks` baseline
+or `.leak-tokens`). The parent verdict persists it as
+`bitcoin-core-rpc:<label>`.
 
 ## Shared AuxPoW commitment checks
 
