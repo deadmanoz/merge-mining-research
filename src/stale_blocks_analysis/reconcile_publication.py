@@ -311,8 +311,8 @@ def partition_ancestry_rows(
 # Private-IPv4 portion of justfile check-leaks; the preceding [A-Za-z0-9._-]
 # label charset gate already rejects '/'-paths, multi-word phrases, and CIDRs.
 _LEAK_BASELINE_RE = re.compile(
-    r"(?:^|[^0-9.])(?:192\.168\.|10\.(?:0\.0|10|20|21|22)\.|"
-    r"100\.(?:6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.)[0-9]"
+    r"(^|[^0-9.])(192\.168\.|10\.(0\.0|10|20|21|22)\.|"
+    r"100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.)[0-9]"
 )
 _DISALLOWED_RPC_SOURCE_LABEL_MSG = (
     "--rpc-source-label matched a disallowed private-infrastructure token; "

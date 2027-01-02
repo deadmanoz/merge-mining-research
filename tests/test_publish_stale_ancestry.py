@@ -323,6 +323,17 @@ def test_incomplete_rollback_preserves_all_backups_and_blocks_next_install(
 def test_validate_publication_rpc_source_label_accepts_role_label_and_rejects_leaks(
     tmp_path: Path,
 ) -> None:
+    justfile_lines = (REPO / "justfile").read_text(encoding="utf-8").splitlines()
+    baseline_defs = [
+        line.strip() for line in justfile_lines if line.strip().startswith("baseline='")
+    ]
+    assert len(baseline_defs) == 1
+    assert (
+        baseline_defs[0]
+        .removeprefix("baseline='")
+        .startswith(reconcile_publication._LEAK_BASELINE_RE.pattern + "|")
+    )
+
     reconcile_publication.validate_publication_rpc_source_label(
         "core-reference",
         leak_tokens_path=tmp_path / "absent.leak-tokens",
