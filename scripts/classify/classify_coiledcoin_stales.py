@@ -210,16 +210,6 @@ def main():
     # header is an unknown.
     route_rejected_stale_rows(stales)
     stales = [r for r in stales if r["classification"] == "stale"]
-    validation_unknown = [
-        row
-        for row in stales
-        if str(row.get("validation_status", "")).startswith("UNKNOWN:")
-    ]
-    if validation_unknown:
-        raise RuntimeError(
-            "stale validation is incomplete; refusing to replace outputs "
-            f"({len(validation_unknown)} of {len(stales)} stale candidates UNKNOWN)"
-        )
 
     # Write the five bucket-split outputs via the shared writer.
     canonical_path, unknown_path, error_block_path = derive_split_paths(args.output)

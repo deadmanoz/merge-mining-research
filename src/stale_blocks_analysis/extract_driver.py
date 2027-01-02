@@ -103,9 +103,8 @@ def run_extraction(
     ``gate`` returning False skips the block after it tallies its own reason.
     A malformed AuxPoW is ``skipped_parse_error``. Only a passing gate reaches
     child-header authentication. A failed batch is retried one height at a
-    time. Append mode requires the existing header to match ``csv_columns``.
-    A missing key in ``stats`` is recorded as ``skipped_parse_error`` and the
-    row is dropped.
+    time; a height that fails its individual retry aborts the extraction.
+    Append mode requires the existing header to match ``csv_columns``.
     """
     mode = "a" if append else "w"
     if append:
@@ -254,9 +253,8 @@ def run_standard_extractor_cli(
 ) -> None:
     """Thin raw-hex CLI. Does not build an ``RpcClient`` or read child-chain env.
 
-    ``stats_keys`` is the insertion-order tuple the wrapper prints. A missing
-    key becomes ``skipped_parse_error`` inside ``run_extraction`` and the row
-    is dropped.
+    ``stats_keys`` is the insertion-order tuple the wrapper prints. A height
+    that fails its individual retry aborts ``run_extraction``.
     """
     if spec.activation_height is None:
         raise ValueError(

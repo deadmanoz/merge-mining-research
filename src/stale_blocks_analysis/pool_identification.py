@@ -472,8 +472,8 @@ def identify_pool_detailed(
                         if tag in payload:
                             return name, "op_return"
 
-        # Exact P2PKH, P2SH, and P2WPKH scripts. P2PK may also match the
-        # P2PKH address of its pubkey. P2SH and witness stay distinct.
+    # Exact P2PKH, P2SH, P2WPKH, P2WSH, and P2TR scripts. P2PK may also match
+    # the P2PKH address of its pubkey. P2SH and witness stay distinct.
     if outputs is not None:
         for _value, spk in outputs:
             name = addr_pools.get(spk)

@@ -1411,3 +1411,26 @@ def test_validated_output_excludes_exact_catalogue_key(tmp_path):
         assert len(list(csv.DictReader(handle))) == 3
     assert counts["valid"] == 2
     assert counts["stale"] == 3
+
+
+def test_write_classifier_outputs_rejects_unknown_stale_validation(tmp_path):
+    """Incomplete Phase-3 stale validation must fail closed before writing files."""
+    cols = output_columns("ixc_height")
+    paths = {
+        k: tmp_path / f"{k}.csv"
+        for k in ("canonical", "stale", "unknown", "validated", "error_block")
+    }
+    with pytest.raises(RuntimeError, match="stale validation is incomplete"):
+        write_classifier_outputs(
+            [
+                _cls_row("stale", 500, status="VALID"),
+                _cls_row("stale", 501, status="UNKNOWN:parent_missing"),
+            ],
+            columns=cols,
+            canonical_path=str(paths["canonical"]),
+            stale_path=str(paths["stale"]),
+            unknown_path=str(paths["unknown"]),
+            validated_path=str(paths["validated"]),
+            error_block_path=str(paths["error_block"]),
+        )
+    assert not any(p.exists() for p in paths.values())
