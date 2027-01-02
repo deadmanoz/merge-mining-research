@@ -338,6 +338,7 @@ def main() -> int:
         unknown_path=unknown_path,
         validated_path=str(args.validated_output),
         error_block_path=error_block_path,
+        chain=_SPEC.key,
     )
 
     heights = [int(r["btc_height"]) for r in all_results if r.get("btc_height")]

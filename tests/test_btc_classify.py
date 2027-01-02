@@ -9,7 +9,11 @@ order.
 from __future__ import annotations
 
 import csv
+from dataclasses import replace
+import importlib.util
+from pathlib import Path
 import struct
+import sys
 
 import pytest
 
@@ -29,8 +33,7 @@ from stale_blocks_analysis.btc_classify import (
 )
 from stale_blocks_analysis.btc_nbits_validation import NBITS_MISMATCH_PREFIX
 from stale_blocks_analysis.btc_stale_validation import PLACEMENT_REJECTION
-from stale_blocks_analysis.config import ChainSpec
-from stale_blocks_analysis.config import BIP34_HEIGHT
+from stale_blocks_analysis.config import BIP34_HEIGHT, CHAIN_SPECS, ChainSpec
 
 # Regtest-style easy target so synthetic headers pass the PoW filter roughly
 # half the time; we pick nonces that pass.
@@ -138,7 +141,7 @@ def _candidate(
         "btc_time": "1700000000",
         "btc_bits": f"{bits:08x}",
         "coinbase_scriptsig_hex": "abcd",
-        "coinbase_outputs": "out",
+        "coinbase_outputs": "51:5000000000",
         "btc_header_hex": header_hex,
         "ixc_height": child_h,
         "child_block_hash": hash_from_header_bytes(child_header).hex(),
@@ -1434,3 +1437,281 @@ def test_write_classifier_outputs_rejects_unknown_stale_validation(tmp_path):
             error_block_path=str(paths["error_block"]),
         )
     assert not any(p.exists() for p in paths.values())
+
+
+RETAINED_LEGACY_OUTPUT_REPLAY_CASES = (
+    (
+        "syscoin",
+        "SfYHFxiGv4mRtUfQVHxfMWknEt53Bjj286:13.10709468|OP_RETURN:0.0|OP_RETURN:0.0|OP_RETURN:0.0",
+        "pkh(c825a1ecf2a6830c4401620c3a16f1995057c2ab):1310709468;6a*:0;6a*:0;6a*:0",
+    ),
+    (
+        "terracoin",
+        "134vPp664VcocqouZeuSMZaXfquFyRLfQG:15.70929643|1Kz5QaUPDtKrj5SqW5tFkn7WZh8LmQaQi4:1e-08|OP_RETURN:0.0",
+        "pkh(16ae11e7b47ba05a3e495ce47f16b9ab95c35514):1570929643;pkh(d03da6fca390166d020be0e7c28ac8cc70f58403):1;6a*:0",
+    ),
+    (
+        "bitcoin-vault",
+        "1Eb8n6upkr43sD1madGzU47opu5Zb7wgLw:680313964|OP_RETURN:0",
+        "1Eb8n6upkr43sD1madGzU47opu5Zb7wgLw:680313964;6a*:0",
+    ),
+)
+
+
+def _load_output_validator():
+    path = (
+        Path(__file__).resolve().parents[1]
+        / "scripts/analysis/validate_coinbase_outputs.py"
+    )
+    spec = importlib.util.spec_from_file_location(
+        "validate_coinbase_outputs_for_btc_classify", path
+    )
+    module = importlib.util.module_from_spec(spec)
+    assert spec is not None and spec.loader is not None
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _nth_passing_header(
+    prev_display_hex: str, n: int = 1, bits: int = REGTEST_BITS
+) -> tuple[str, str]:
+    found = 0
+    for nonce in range(10_000):
+        hx = _make_header(prev_display_hex, nonce, bits=bits)
+        if _meets(hx):
+            found += 1
+            if found == n:
+                return hx, _header_hash(hx)
+    raise AssertionError("insufficient passing headers found")
+
+
+@pytest.mark.parametrize(
+    ("chain", "legacy_cell", "expected_cell"),
+    RETAINED_LEGACY_OUTPUT_REPLAY_CASES,
+)
+def test_run_classifier_normalizes_retained_legacy_coinbase_outputs_across_all_splits(
+    tmp_path: Path,
+    chain: str,
+    legacy_cell: str,
+    expected_cell: str,
+) -> None:
+    validator = _load_output_validator()
+    base_spec = CHAIN_SPECS[chain]
+    in_path = tmp_path / f"{chain}_in.csv"
+    out_path = tmp_path / f"{chain}_stale_blocks.csv"
+    val_path = tmp_path / f"{chain}_validated_stales.csv"
+    all_valid_path = tmp_path / f"{chain}_btc_valid.csv"
+    spec = replace(
+        base_spec,
+        input_csv=in_path,
+        output_csv=out_path,
+        validated_csv=val_path,
+    )
+
+    prev_known = "aa" * 32
+    prev_unknown = "bb" * 32
+    canon_hex, canon_hash = _nth_passing_header("01" * 32, 1)
+    empty_canon_hex, empty_canon_hash = _nth_passing_header("02" * 32, 1)
+    stale_hex, stale_hash = _nth_passing_header(prev_known, 1)
+    err_hex, err_hash = _nth_passing_header(prev_known, 2)
+    unk_hex, unk_hash = _nth_passing_header(prev_unknown, 1)
+    near_hex = _make_header("cc" * 32, 0, bits=0x03000001)
+    near_hash = _header_hash(near_hex)
+
+    valid_scriptsig = (b"\x03" + BIP34_HEIGHT.to_bytes(3, "little") + b"pool").hex()
+    bad_bip34_scriptsig = (
+        b"\x03" + (BIP34_HEIGHT + 1).to_bytes(3, "little") + b"pool"
+    ).hex()
+
+    def build_row(
+        hx: str,
+        hh: str,
+        prev: str,
+        child_h: str,
+        outputs: str,
+        scriptsig: str = valid_scriptsig,
+    ) -> dict[str, str]:
+        row = _candidate(hx, hh, prev, "", child_h)
+        row[spec.height_column] = row.pop("ixc_height")
+        row["coinbase_outputs"] = outputs
+        row["coinbase_scriptsig_hex"] = scriptsig
+        if spec.bits_source_is_decimal:
+            row["btc_bits"] = str(int(row["btc_bits"], 16))
+        return row
+
+    rows = [
+        build_row(canon_hex, canon_hash, "01" * 32, "10", legacy_cell),
+        build_row(empty_canon_hex, empty_canon_hash, "02" * 32, "11", ""),
+        build_row(stale_hex, stale_hash, prev_known, "20", legacy_cell),
+        build_row(
+            err_hex,
+            err_hash,
+            prev_known,
+            "21",
+            legacy_cell,
+            scriptsig=bad_bip34_scriptsig,
+        ),
+        build_row(unk_hex, unk_hash, prev_unknown, "30", legacy_cell),
+        build_row(near_hex, near_hash, "cc" * 32, "40", legacy_cell),
+    ]
+    _write_input(in_path, rows)
+
+    canonical_bits = f"{REGTEST_BITS:08x}"
+    headers = {
+        canon_hash: {"height": 1000, "bits": canonical_bits, "confirmations": 1},
+        empty_canon_hash: {"height": 1001, "bits": canonical_bits, "confirmations": 1},
+        prev_known: {
+            "height": BIP34_HEIGHT - 1,
+            "bits": canonical_bits,
+            "confirmations": 2,
+        },
+        _canonical_hash(BIP34_HEIGHT): {
+            "height": BIP34_HEIGHT,
+            "bits": canonical_bits,
+            "confirmations": 1,
+        },
+    }
+    rpc = FakeRpc(headers, {BIP34_HEIGHT: _canonical_hash(BIP34_HEIGHT)})
+
+    summary = run_classifier(
+        spec,
+        keep_near=True,
+        all_valid=True,
+        all_valid_path=str(all_valid_path),
+        bits_source_is_decimal=spec.bits_source_is_decimal,
+        rpc=rpc,
+    )
+
+    split_paths = {
+        "canonical": Path(summary["canonical_output_path"]),
+        "stale": Path(summary["output_path"]),
+        "unknown": Path(summary["unknown_output_path"]),
+        "validated": Path(summary["validated_output_path"]),
+        "error_block": Path(summary["error_block_output_path"]),
+        "near": Path(summary["near_output_path"]),
+        "all_valid": all_valid_path,
+    }
+    for label, split_path in split_paths.items():
+        with split_path.open(newline="") as handle:
+            split_rows = list(csv.DictReader(handle))
+        assert split_rows, f"{chain} {label} split unexpectedly empty"
+        for split_row in split_rows:
+            cell = split_row["coinbase_outputs"]
+            if split_row["btc_header_hash"] == empty_canon_hash:
+                assert cell == ""
+            else:
+                assert cell == expected_cell, f"{chain} {label} mismatch"
+            assert validator.cell_problems(split_path, cell) == []
+
+
+def test_write_classifier_outputs_normalizes_by_explicit_chain_and_validates_chain(
+    tmp_path: Path,
+) -> None:
+    validator = _load_output_validator()
+    for chain, legacy_cell, expected_cell in RETAINED_LEGACY_OUTPUT_REPLAY_CASES:
+        spec = CHAIN_SPECS[chain]
+        cols = output_columns(spec.height_column)
+
+        def make_row(
+            cls: str, height: int, outputs: str, status: str = ""
+        ) -> dict[str, str]:
+            return {
+                "btc_height": str(height),
+                "btc_header_hash": f"{height:064x}",
+                "classification": cls,
+                "validation_status": status,
+                "expected_nbits": "1b0404cb" if status else "",
+                "coinbase_outputs": outputs,
+                spec.height_column: str(height),
+                "rules_violated": "bip34" if cls == "error_block" else "",
+            }
+
+        chain_dir = tmp_path / chain
+        paths = {
+            k: chain_dir / f"{k}.csv"
+            for k in ("canonical", "stale", "unknown", "validated", "error_block")
+        }
+        write_classifier_outputs(
+            [
+                make_row("canonical", 1000, legacy_cell),
+                make_row("canonical", 1001, ""),
+                make_row("stale", 500, legacy_cell, status="VALID"),
+                make_row("unknown", 30, legacy_cell),
+                make_row("error_block", 600, legacy_cell, status="REJECTED: BIP34"),
+            ],
+            columns=cols,
+            canonical_path=str(paths["canonical"]),
+            stale_path=str(paths["stale"]),
+            unknown_path=str(paths["unknown"]),
+            validated_path=str(paths["validated"]),
+            error_block_path=str(paths["error_block"]),
+            chain=chain,
+        )
+        for label, split_path in paths.items():
+            with split_path.open(newline="") as handle:
+                split_rows = list(csv.DictReader(handle))
+            assert split_rows, f"{chain} {label} empty"
+            for split_row in split_rows:
+                cell = split_row["coinbase_outputs"]
+                if split_row["btc_height"] == "1001":
+                    assert cell == ""
+                else:
+                    assert cell == expected_cell
+                assert validator.cell_problems(split_path, cell) == []
+
+    bad_dir = tmp_path / "bad_chain"
+    bad_paths = {
+        k: bad_dir / f"{k}.csv"
+        for k in ("canonical", "stale", "unknown", "validated", "error_block")
+    }
+    with pytest.raises(ValueError, match="unknown chain"):
+        write_classifier_outputs(
+            [_cls_row("stale", 500, status="VALID")],
+            columns=output_columns("ixc_height"),
+            canonical_path=str(bad_paths["canonical"]),
+            stale_path=str(bad_paths["stale"]),
+            unknown_path=str(bad_paths["unknown"]),
+            validated_path=str(bad_paths["validated"]),
+            error_block_path=str(bad_paths["error_block"]),
+            chain="not-a-chain",
+        )
+    assert not any(p.exists() for p in bad_paths.values())
+
+    no_chain_dir = tmp_path / "no_chain"
+    no_chain_paths = {
+        k: no_chain_dir / f"{k}.csv"
+        for k in ("canonical", "stale", "unknown", "validated", "error_block")
+    }
+    legacy_row = {
+        **_cls_row("stale", 500, status="VALID"),
+        "coinbase_outputs": RETAINED_LEGACY_OUTPUT_REPLAY_CASES[1][1],
+    }
+    with pytest.raises(ValueError, match="chain is required to normalize"):
+        write_classifier_outputs(
+            [legacy_row],
+            columns=output_columns("ixc_height"),
+            canonical_path=str(no_chain_paths["canonical"]),
+            stale_path=str(no_chain_paths["stale"]),
+            unknown_path=str(no_chain_paths["unknown"]),
+            validated_path=str(no_chain_paths["validated"]),
+            error_block_path=str(no_chain_paths["error_block"]),
+        )
+    assert not any(p.exists() for p in no_chain_paths.values())
+
+    malformed_row = {
+        **_cls_row("stale", 500, status="VALID"),
+        "coinbase_outputs": "not-an-output",
+    }
+    with pytest.raises(ValueError, match="invalid coinbase_outputs"):
+        write_classifier_outputs(
+            [malformed_row],
+            columns=output_columns("ixc_height"),
+            canonical_path=str(no_chain_paths["canonical"]),
+            stale_path=str(no_chain_paths["stale"]),
+            unknown_path=str(no_chain_paths["unknown"]),
+            validated_path=str(no_chain_paths["validated"]),
+            error_block_path=str(no_chain_paths["error_block"]),
+            chain="ixcoin",
+        )
+    assert not any(p.exists() for p in no_chain_paths.values())

@@ -28,15 +28,18 @@ from stale_blocks_analysis.btc_classify import (
 from stale_blocks_analysis.btc_stale_validation import validate_stale_header_context
 from stale_blocks_analysis.btc_rpc import BtcRpc
 from stale_blocks_analysis.classifier_cli import add_rpc_args, rpc_from_args
+from stale_blocks_analysis.config import CHAIN_SPECS
+from stale_blocks_analysis.evidence_normalization import normalize_outputs_cell
 
 # --- Bitcoin Core RPC config ---
 BATCH_SIZE = 200
+_SPEC = CHAIN_SPECS["elastos"]
 
 # Use the same canonical classifier schema as every other AuxPoW chain. The
 # archived Elastos extract predates child-header capture, so its child fields
 # are empty until the authenticated recovery sidecar hydrates them, but the
 # classifier must still preserve the uniform output contract from a clean run.
-OUTPUT_COLUMNS = output_columns("ela_height")
+OUTPUT_COLUMNS = output_columns(_SPEC.height_column)
 
 
 def hash_meets_target(header_hex: str) -> bool:
@@ -106,6 +109,13 @@ def main():
             if hash_meets_target(row["btc_header_hex"]):
                 h = row["btc_header_hash"]
                 if h not in seen:
+                    if "coinbase_outputs" in row:
+                        raw_outputs = (row.get("coinbase_outputs") or "").strip()
+                        row["coinbase_outputs"] = (
+                            normalize_outputs_cell(raw_outputs, chain=_SPEC.key)
+                            if raw_outputs
+                            else ""
+                        )
                     seen.add(h)
                     valid.append(row)
             if total % 500_000 == 0:
@@ -223,6 +233,7 @@ def main():
         unknown_path=unknown_path,
         validated_path=args.validated_output,
         error_block_path=error_block_path,
+        chain=_SPEC.key,
     )
     print(
         f"  {args.output} → {counts['stale']} stale "

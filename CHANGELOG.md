@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+Declare per-chain `coinbase_outputs` acquisition provenance
+(`coinbase_outputs_provenance`: `script`, `child_decoded`, or
+`child_decoded_filtered`) and retained legacy `OP_RETURN` label allowances
+(`allow_legacy_op_return_label`) on `ChainSpec`, deriving
+`FILTERED_ACQUISITION_CHAINS` and `CHILD_DECODED_ACQUISITION_CHAINS` in
+`coinbase_output_claims` from `CHAIN_SPECS` and replacing filename substring
+matching in `scripts/analysis/validate_coinbase_outputs.py` with exact resolved
+`spec.validated_csv` comparisons. Normalize `coinbase_outputs` at the
+chain-aware classifier boundary (`run_classifier`, `write_classifier_outputs`,
+and direct callers for Elastos, Geistgeld, Groupcoin, and CoiledCoin) across
+canonical, stale, unknown, validated, error-block, near, and all-valid splits
+while preserving empty cells and weak `pkh(...)` recipient claims on
+child-decoded chains.
+
 Move child-side AuxPoW chain-ID sidecar acquisition, decoding, and checkpointing
 into `src/stale_blocks_analysis/auxpow_chainid_sidecar.py` (leaving
 `scripts/reports/emit_auxpow_chainid_sidecar.py` as a thin CLI wrapper) and

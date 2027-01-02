@@ -38,14 +38,20 @@ from .btc_stale_validation import (
     consensus_violations,
     validate_stale_header_context,
 )
+from .coinbase_output_claims import (
+    parse_coinbase_output_claims,
+    render_coinbase_outputs_column,
+)
 from .config import (
     BITCOIN_EPOCH_REFERENCE_DIR,
+    CHAIN_SPECS,
     ERROR_BLOCKS_CSV,
     HISTORICAL_CHILD_HEADER_CHAINS,
     ChainSpec,
 )
 
 from .error_blocks import load_error_block_keys
+from .evidence_normalization import normalize_outputs_cell
 
 # Default RPC batch size, matching the inline copies.
 BATCH_SIZE = 200
@@ -546,6 +552,45 @@ def _validate_distinct_outputs(labelled: dict[str, str]) -> None:
         seen[resolved] = label
 
 
+def _validate_chain_key(chain: str) -> None:
+    """Require an explicit registered CHAIN_SPECS key."""
+    if chain not in CHAIN_SPECS:
+        raise ValueError(
+            f"unknown chain {chain!r}; expected one of {sorted(CHAIN_SPECS)}"
+        )
+
+
+def _normalize_coinbase_outputs_cell(
+    raw_outputs: object,
+    *,
+    chain: str | None,
+    context: str,
+) -> str:
+    """Normalize one coinbase_outputs cell at the classifier boundary.
+
+    Empty cells stay blank. With ``chain``, legacy forms normalize using that
+    chain's declared provenance (including weak ``pkh(...)`` claims on
+    child-decoded chains). Without ``chain``, non-empty cells must already
+    round-trip canonically so direct callers cannot silently emit legacy cells
+    or assume script provenance.
+    """
+    text = str(raw_outputs or "").strip()
+    if not text:
+        return ""
+    try:
+        if chain is not None:
+            return normalize_outputs_cell(text, chain=chain)
+        rendered = render_coinbase_outputs_column(parse_coinbase_output_claims(text))
+    except ValueError as exc:
+        raise ValueError(f"{context}: invalid coinbase_outputs: {exc}") from exc
+    if rendered != text:
+        raise ValueError(
+            f"{context}: chain is required to normalize non-canonical "
+            f"coinbase_outputs {text!r}"
+        )
+    return rendered
+
+
 def write_classifier_outputs(
     all_results: list[dict],
     *,
@@ -556,6 +601,7 @@ def write_classifier_outputs(
     validated_path: str,
     error_block_path: str,
     error_blocks_path: Path = ERROR_BLOCKS_CSV,
+    chain: str | None = None,
 ) -> dict[str, int]:
     """Partition on primary ``classification`` and write the five bucket files.
 
@@ -567,8 +613,11 @@ def write_classifier_outputs(
     unrecognised classification raises rather than dropping the row. ``near``
     rows never reach here. ``rejected`` counts every bucket, because counting
     only stale rows would hide a fully re-routed run. Aliased paths raise
-    before anything is written.
+    before anything is written. When ``chain`` is supplied, ``coinbase_outputs``
+    is normalized according to that chain's ``ChainSpec`` provenance.
     """
+    if chain is not None:
+        _validate_chain_key(chain)
     _validate_distinct_outputs(
         {
             "canonical output": canonical_path,
@@ -597,6 +646,12 @@ def write_classifier_outputs(
         if str(row.get("validation_status", "")).startswith("REJECTED"):
             rejected_by_bucket[classification] += 1
         output_row = dict(row)
+        if "coinbase_outputs" in output_row or "coinbase_outputs" in columns:
+            output_row["coinbase_outputs"] = _normalize_coinbase_outputs_cell(
+                output_row.get("coinbase_outputs"),
+                chain=chain,
+                context=f"row {row_number}",
+            )
         if classification in ("canonical", "unknown"):
             output_row["validation_status"] = ""
             output_row["expected_nbits"] = ""
@@ -680,6 +735,7 @@ def run_classifier(
     in_path = input_path or str(spec.input_csv)
     out_path = output_path or str(spec.output_csv)
     validated_path = validated_output_path or str(spec.validated_csv)
+    _validate_chain_key(spec.key)
     # Canonical parents stay in their own artifact so the stale inventory
     # keeps its established composition.
     default_canonical, default_unknown, default_error_block = derive_split_paths(
@@ -770,6 +826,12 @@ def run_classifier(
             ):
                 btc_hash = parsed_header["hash"]
                 if btc_hash not in seen_hashes:
+                    if "coinbase_outputs" in row:
+                        row["coinbase_outputs"] = _normalize_coinbase_outputs_cell(
+                            row.get("coinbase_outputs"),
+                            chain=spec.key,
+                            context=f"{spec.key} classifier input row {row_number}",
+                        )
                     seen_hashes.add(btc_hash)
                     valid_headers.append(row)
             elif keep_near:
@@ -777,6 +839,12 @@ def run_classifier(
                 # sibling evidence for shared-parent fork detection.
                 btc_hash = parsed_header["hash"]
                 if btc_hash and btc_hash not in seen_near:
+                    if "coinbase_outputs" in row:
+                        row["coinbase_outputs"] = _normalize_coinbase_outputs_cell(
+                            row.get("coinbase_outputs"),
+                            chain=spec.key,
+                            context=f"{spec.key} classifier input row {row_number}",
+                        )
                     seen_near.add(btc_hash)
                     near_headers.append(row)
 
@@ -836,6 +904,7 @@ def run_classifier(
         unknown_path=unknown_output_path,
         error_block_path=error_block_path,
         validated_path=validated_path,
+        chain=spec.key,
     )
 
     if near_path_out is not None:
