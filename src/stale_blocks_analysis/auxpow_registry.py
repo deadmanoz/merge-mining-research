@@ -16,6 +16,7 @@ class AuxPoWChain:
     activation_date: str
     slot_enforcement: SlotEnforcement
     scope_notes: str
+    historical_chain_ids: tuple[int, ...] = ()
 
 
 CHAINS: tuple[AuxPoWChain, ...] = (
@@ -225,7 +226,11 @@ CHAINS: tuple[AuxPoWChain, ...] = (
         chain_id=16,
         activation_date="2019-06-03",
         slot_enforcement="consensus",
-        scope_notes="Current Syscoin chain; numeric ID collides with CoiledCoin.",
+        scope_notes=(
+            "Current Syscoin chain; pre-NEVM heights < 1,317,500 used legacy "
+            "chain ID 4096, while current ID 16 collides with CoiledCoin."
+        ),
+        historical_chain_ids=(4096,),
     ),
     AuxPoWChain(
         slug="bitcoin-vault",

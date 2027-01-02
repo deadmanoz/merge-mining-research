@@ -70,7 +70,6 @@ from stale_blocks_analysis.rpc_env import (  # noqa: E402
     rpc_auth_from_env,
 )
 
-DEFAULT_OUTPUT = REPO_ROOT / "data" / "namecoin_auxpow_chainid_sidecar.csv"
 CAUXPOW_PARSE_ERRORS = (
     IndexError,
     KeyError,
@@ -1587,41 +1586,58 @@ def write_sidecar_rows(
         if append and output_path.stat().st_size > resume_csv_bytes:
             os.truncate(output_path, resume_csv_bytes)
         mode = "a" if append else "w"
-        next_height = initial_next_height
-        failed_set = set(initial_failed_heights)
-
-        def flush_checkpoint(fh) -> None:
-            fh.flush()
-            os.fsync(fh.fileno())
-            _save_resume_state(
-                output_path,
-                chain_key=chain_key,
-                start_height=base_start,
-                btc_difficulty_only=btc_difficulty_only,
-                census_db=census_db,
-                next_height=next_height,
-                failed_heights=failed_set,
-                csv_bytes=fh.tell(),
-            )
 
         with output_path.open(mode, encoding="utf-8", newline="\n") as handle:
+            if not append:
+                csv.DictWriter(
+                    handle, fieldnames=FIELDNAMES, lineterminator="\n"
+                ).writeheader()
+            handle.flush()
+            committed_csv_bytes = handle.tell()
+            committed_next_height = initial_next_height
+            committed_failed = set(initial_failed_heights)
+
+            def persist_committed_checkpoint() -> None:
+                os.fsync(handle.fileno())
+                _save_resume_state(
+                    output_path,
+                    chain_key=chain_key,
+                    start_height=base_start,
+                    btc_difficulty_only=btc_difficulty_only,
+                    census_db=census_db,
+                    next_height=committed_next_height,
+                    failed_heights=committed_failed,
+                    csv_bytes=committed_csv_bytes,
+                )
 
             def on_resume_item(idx: int, height: int | None, failed: bool) -> None:
-                nonlocal next_height
+                nonlocal committed_csv_bytes, committed_next_height, committed_failed
+                handle.flush()
+                new_bytes = handle.tell()
+                new_next = (
+                    max(committed_next_height, height + 1)
+                    if height is not None
+                    else committed_next_height
+                )
+                new_failed = set(committed_failed)
                 if height is not None:
-                    next_height = max(next_height, height + 1)
                     if failed:
-                        failed_set.add(height)
+                        new_failed.add(height)
                     else:
-                        failed_set.discard(height)
+                        new_failed.discard(height)
+                committed_csv_bytes, committed_next_height, committed_failed = (
+                    new_bytes,
+                    new_next,
+                    new_failed,
+                )
                 if idx % 100 == 0:
-                    flush_checkpoint(handle)
+                    persist_committed_checkpoint()
 
             try:
                 _write_rows_to_handle(
                     handle,
                     rows_with_labels,
-                    write_header=not append,
+                    write_header=False,
                     stats=stats,
                     max_rows=max_rows,
                     progress_interval=progress_interval,
@@ -1629,7 +1645,12 @@ def write_sidecar_rows(
                     on_item=on_resume_item,
                 )
             finally:
-                flush_checkpoint(handle)
+                handle.flush()
+                if handle.tell() > committed_csv_bytes:
+                    handle.seek(committed_csv_bytes)
+                    handle.truncate(committed_csv_bytes)
+                    handle.flush()
+                persist_committed_checkpoint()
         return True
 
     fd, tmp_name = tempfile.mkstemp(

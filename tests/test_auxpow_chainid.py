@@ -26,6 +26,7 @@ from emit_auxpow_chainid_sidecar import (  # noqa: E402
     main as sidecar_main,
     parse_auxpow_tail_for_sidecar,
     resolve_rpc_credentials,
+    write_sidecar_rows,
 )
 from extract_auxpow_from_blkdat import (  # noqa: E402
     CHAINS as BLKDAT_CHAINS,
@@ -923,6 +924,12 @@ def test_syscoin_sidecar_resolves_pre_nevm_and_bip9_post_nevm_mainnet_versions()
     assert pre_row["nChainIndex"] == pre_idx
     assert pre_row["expected_index_ok"] is True
     assert pre_row["inference_status"] == "inferred"
+    assert "syscoin-chain2" in str(pre_row["candidate_chain_slugs"]).split(";")
+    assert "4096" in str(pre_row["candidate_chain_ids"]).split(";")
+
+    # At branch_len=4 (modulus 16), 4096 and 16 share residue 0; syscoin-chain2 appears once.
+    mod16_slugs = [c.slug for c in candidate_chains_for_residue(0, 4)]
+    assert mod16_slugs.count("syscoin-chain2") == 1
 
     # Live post-NEVM Syscoin chain-2 mainnet blocks stamp 0x20100180 (BIP9 0x20000000 | chain_id=16 -> syscoin-chain2).
     post_hdr = _build_child_header_raw(0x20100180, seed_byte=0x42)
@@ -942,6 +949,8 @@ def test_syscoin_sidecar_resolves_pre_nevm_and_bip9_post_nevm_mainnet_versions()
     assert post_row["nChainIndex"] == post_idx
     assert post_row["expected_index_ok"] is True
     assert post_row["inference_status"] == "inferred"
+    assert "syscoin-chain2" in str(post_row["candidate_chain_slugs"]).split(";")
+    assert "16" in str(post_row["candidate_chain_ids"]).split(";")
 
 
 def test_child_header_hash_mismatch_aborts_instead_of_counting_parse_error() -> None:
@@ -1339,6 +1348,36 @@ def test_resume_checkpoint_survives_interruption_truncates_tail_and_rejects_mism
     assert default_output_for_chain("btcv").name == (
         "bitcoin-vault_auxpow_chainid_sidecar.csv"
     )
+
+    # Mid-writerow KeyboardInterrupt must roll back the partial row and retain
+    # the last completed (csv_bytes, next_height) pair rather than advancing bytes alone.
+    class _InterruptMidWrite:
+        def __str__(self) -> str:
+            raise KeyboardInterrupt("interrupted during writerow")
+
+    midwrite_csv = tmp_path / "midwrite.csv"
+    midwrite_ckpt = tmp_path / "midwrite.csv.resume.json"
+    good_row = {col: "ok" for col in SIDECAR_FIELDNAMES}
+    bad_row = {col: "ok" for col in SIDECAR_FIELDNAMES}
+    bad_row["inference_status"] = _InterruptMidWrite()
+    stats = _new_sidecar_stats()
+    with pytest.raises(KeyboardInterrupt):
+        write_sidecar_rows(
+            midwrite_csv,
+            [
+                (good_row, "h=100", 100, False),
+                (bad_row, "h=101", 101, False),
+            ],
+            stats=stats,
+            chain_key="fractal",
+            resume=True,
+            base_start=100,
+            initial_next_height=100,
+        )
+    saved = _json.loads(midwrite_ckpt.read_text(encoding="utf-8"))
+    assert saved["next_height"] == 101
+    assert saved["csv_bytes"] == midwrite_csv.stat().st_size
+    assert len(list(_csv.DictReader(midwrite_csv.open(encoding="utf-8")))) == 1
 
     # Resuming with matching args truncates the uncheckpointed tail and finishes without duplicates.
     rpc.interrupt_at_21 = False
