@@ -97,14 +97,29 @@ NON_CHAIN_DOC_STEMS = {"surveyed-infra"}
 UNKNOWN_SOURCE_CLASSIFICATIONS = {"unknown", "orphan"}
 EXCLUDED_SOURCE_CLASSIFICATIONS = {"canonical", "near"}
 STRICT_HEIGHT_COLUMNS = ("btc_bip34_height",)
-# PowData standalone blocks (xaya, rod) and RSK Proofs lack an authentic
-# Bitcoin coinbase BIP34 height claim on unknown rows.
-POWDATA_SYNTHETIC_PARENT_CHAINS = {"xaya", "rod"}
 BTC_COINBASE_SCRIPTSIG_CHAINS = {
-    key
-    for key, spec in CHAIN_SPECS.items()
-    if spec.attribution_mode in {"coinbase", "rest"}
-    and key not in POWDATA_SYNTHETIC_PARENT_CHAINS
+    "qbit",
+    "argentum",
+    "bitcoin-vault",
+    "bitmark",
+    "coiledcoin",
+    "crown",
+    "devcoin",
+    "doichain",
+    "elastos",
+    "emercoin",
+    "fractal",
+    "geistgeld",
+    "groupcoin",
+    "hathor",
+    "huntercoin",
+    "i0coin",
+    "ixcoin",
+    "myriadcoin",
+    "namecoin",
+    "syscoin",
+    "terracoin",
+    "unobtanium",
 }
 MAINCHAIN_CACHE_FILES = (
     "shadow-resolver-mainchain-cache.json",

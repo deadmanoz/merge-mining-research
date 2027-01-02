@@ -330,6 +330,7 @@ def classify_hathor(
     for input_path in source_paths:
         if not input_path.is_file():
             raise FileNotFoundError(input_path)
+    error_block_keys = load_error_block_keys(ERROR_BLOCKS_CSV)
 
     output_dir.parent.mkdir(parents=True, exist_ok=True)
     staged = Path(
@@ -358,11 +359,6 @@ def classify_hathor(
                 validated_handle, fieldnames=OUTPUT_COLUMNS, lineterminator="\n"
             )
             validated_writer.writeheader()
-            error_block_keys = (
-                load_error_block_keys(ERROR_BLOCKS_CSV)
-                if ERROR_BLOCKS_CSV.is_file()
-                else set()
-            )
 
             pending: list[tuple[dict[str, Any], bool]] = []
 

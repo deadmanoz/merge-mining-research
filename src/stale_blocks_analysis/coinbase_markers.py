@@ -227,11 +227,9 @@ OP_RETURN_TAGS: tuple[OpReturnTag, ...] = (
 
 
 def parse_op_return_payloads(script: bytes) -> Optional[list[bytes]]:
-    """All data pushes of an OP_RETURN script, or None on a truncated push."""
-    if not script or script[0] != OP_RETURN:
+    """Decoded data pushes of an OP_RETURN script, stopping before any truncated trailing push."""
+    if not script or script[0] != OP_RETURN or len(script) < 2:
         return None
-    if len(script) == 1:
-        return [b""]
     pushes: list[bytes] = []
     pos = 1
     while pos < len(script):
@@ -244,16 +242,16 @@ def parse_op_return_payloads(script: bytes) -> Optional[list[bytes]]:
             plen, start = op, pos + 1
         elif op == 0x4C:
             if pos + 2 > len(script):
-                return None
+                break
             plen, start = script[pos + 1], pos + 2
         elif op == 0x4D:
             if pos + 3 > len(script):
-                return None
+                break
             plen = int.from_bytes(script[pos + 1 : pos + 3], "little")
             start = pos + 3
         elif op == 0x4E:
             if pos + 5 > len(script):
-                return None
+                break
             plen = int.from_bytes(script[pos + 1 : pos + 5], "little")
             start = pos + 5
         else:
@@ -263,34 +261,16 @@ def parse_op_return_payloads(script: bytes) -> Optional[list[bytes]]:
             break
         end = start + plen
         if end > len(script):
-            return None
+            break
         pushes.append(script[start:end])
         pos = end
-    return pushes
+    return pushes or None
 
 
 def parse_op_return_payload(script: bytes) -> Optional[bytes]:
     """First push of an OP_RETURN script, or None."""
-    if not script or script[0] != OP_RETURN or len(script) < 2:
-        return None
-    op = script[1]
-    if 1 <= op <= 0x4B:
-        plen, start = op, 2
-    elif op == 0x4C and len(script) >= 3:
-        plen, start = script[2], 3
-    elif op == 0x4D and len(script) >= 4:
-        plen = int.from_bytes(script[2:4], "little")
-        start = 4
-    elif op == 0x4E and len(script) >= 6:
-        plen = int.from_bytes(script[2:6], "little")
-        start = 6
-    else:
-        # Bare OP_RETURN with no push, or unrecognised opcode.
-        return b""
-    end = start + plen
-    if end > len(script):
-        return None
-    return script[start:end]
+    pushes = parse_op_return_payloads(script)
+    return pushes[0] if pushes is not None else None
 
 
 @dataclass

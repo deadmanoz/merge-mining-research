@@ -24,7 +24,6 @@ from .coinbase_output_claims import (
     render_coinbase_outputs_column,
 )
 from .config import (
-    BIP34_HEIGHT,
     CHAIN_SPECS,
     DATA_DIR,
     HISTORICAL_CHILD_HEADER_CHAINS,
@@ -304,11 +303,6 @@ def btc_height(
         return str(parent_height + 1)
     if classification == "stale":
         return row.get("btc_bip34_height", "").strip()
-    if classification == "canonical":
-        bip34 = row.get("btc_bip34_height", "").strip()
-        bip34_int = int_or_none(bip34)
-        if bip34_int is not None and bip34_int >= BIP34_HEIGHT:
-            return str(bip34_int)
     return ""
 
 
