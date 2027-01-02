@@ -336,17 +336,8 @@ def _default_leak_tokens_paths() -> tuple[Path, ...]:
         raise ValueError(
             "unable to resolve git common directory for .leak-tokens lookup"
         ) from None
-    raw_common = completed.stdout.strip()
-    if not raw_common:
-        raise ValueError(
-            "unable to resolve git common directory for .leak-tokens lookup"
-        )
-    common_dir = Path(raw_common)
-    if not common_dir.is_absolute():
-        common_dir = (PROJECT_ROOT / common_dir).resolve()
-    else:
-        common_dir = common_dir.resolve()
-    if common_dir.name == ".git" and common_dir.parent != PROJECT_ROOT.resolve():
+    common_dir = (PROJECT_ROOT / completed.stdout.strip()).resolve()
+    if common_dir.name == ".git":
         return (direct, common_dir.parent / ".leak-tokens")
     return (direct,)
 

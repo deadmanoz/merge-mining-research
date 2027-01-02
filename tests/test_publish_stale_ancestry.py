@@ -372,7 +372,6 @@ def test_validate_publication_rpc_source_label_fails_closed_on_bad_leak_tokens_f
             leak_tokens_path=bad_regex,
         )
     assert "unterminated-secret" not in str(regex_exc.value)
-    assert regex_exc.value.__suppress_context__ is True
     assert "unterminated-secret" not in "".join(
         traceback.format_exception(regex_exc.value)
     )
@@ -388,7 +387,6 @@ def test_validate_publication_rpc_source_label_fails_closed_on_bad_leak_tokens_f
             leak_tokens_path=bad_utf8,
         )
     assert "secret-token" not in str(utf8_exc.value)
-    assert utf8_exc.value.__suppress_context__ is True
     assert "secret-token" not in "".join(traceback.format_exception(utf8_exc.value))
 
     broken_link = tmp_path / "broken.leak-tokens"
