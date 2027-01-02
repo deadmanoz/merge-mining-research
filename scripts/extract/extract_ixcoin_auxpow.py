@@ -10,7 +10,6 @@ structure using the standard Namecoin binary layout.
 import os
 
 from stale_blocks_analysis import extract_driver
-from stale_blocks_analysis.auxpow_parse import VERSION_AUXPOW
 from stale_blocks_analysis.child_rpc import RpcClient
 from stale_blocks_analysis.config import CHAIN_SPECS
 from stale_blocks_analysis.rpc_env import load_local_rpc_env, rpc_auth_from_env
@@ -20,13 +19,8 @@ load_local_rpc_env()
 RPC_URL = os.environ.get("IXCOIN_RPC_URL", "http://127.0.0.1:8338")
 
 _SPEC = CHAIN_SPECS["ixcoin"]
-_STATS_KEYS = (
-    "auxpow_blocks",
-    "skipped_empty",
-    "skipped_short",
-    "skipped_no_auxpow_flag",
-    "skipped_parse_error",
-)
+_STATS_KEYS = extract_driver.AUXPOW_FLAG_STATS_KEYS
+_gate = extract_driver.auxpow_flag_gate
 
 _rpc = None
 
@@ -38,14 +32,6 @@ def rpc() -> RpcClient:
         user, password = rpc_auth_from_env("IXCOIN")
         _rpc = RpcClient(RPC_URL, user=user, password=password, timeout=120)
     return _rpc
-
-
-def _gate(version: int, stats: dict) -> bool:
-    """Keep only AuxPoW-flagged blocks."""
-    if not (version & VERSION_AUXPOW):
-        stats["skipped_no_auxpow_flag"] += 1
-        return False
-    return True
 
 
 def main(argv: list[str] | None = None) -> None:

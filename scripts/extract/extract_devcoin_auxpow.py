@@ -10,7 +10,6 @@ omits it. Fetch raw block hex (``getblock <hash> 0``) and parse the embedded
 import os
 
 from stale_blocks_analysis import extract_driver
-from stale_blocks_analysis.auxpow_parse import VERSION_AUXPOW
 from stale_blocks_analysis.child_rpc import RpcClient
 from stale_blocks_analysis.config import CHAIN_SPECS
 from stale_blocks_analysis.rpc_env import load_local_rpc_env, rpc_auth_from_env
@@ -20,13 +19,8 @@ load_local_rpc_env()
 RPC_URL = os.environ.get("DEVCOIN_RPC_URL", "http://127.0.0.1:52332")
 
 _SPEC = CHAIN_SPECS["devcoin"]
-_STATS_KEYS = (
-    "auxpow_blocks",
-    "skipped_empty",
-    "skipped_short",
-    "skipped_no_auxpow_flag",
-    "skipped_parse_error",
-)
+_STATS_KEYS = extract_driver.AUXPOW_FLAG_STATS_KEYS
+_gate = extract_driver.auxpow_flag_gate
 
 _rpc = None
 
@@ -43,14 +37,6 @@ def rpc() -> RpcClient:
 def _fetch_params(block_hash: str) -> list:
     """``getblock <hash> 0``: numeric verbosity 0 returns raw block hex on Devcoin Core."""
     return [block_hash, 0]
-
-
-def _gate(version: int, stats: dict) -> bool:
-    """Keep only AuxPoW-flagged blocks."""
-    if not (version & VERSION_AUXPOW):
-        stats["skipped_no_auxpow_flag"] += 1
-        return False
-    return True
 
 
 def main(argv: list[str] | None = None) -> None:

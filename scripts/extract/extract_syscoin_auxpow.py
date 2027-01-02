@@ -67,18 +67,7 @@ def get_chain_tip() -> int:
 def _fetch_range(start: int, end: int) -> list[dict]:
     """Batch ``getblockhash`` and ``getblock <hash> 1`` for heights ``[start, end)``."""
     client = rpc()
-    hash_calls = [
-        {"jsonrpc": "1.0", "id": i, "method": "getblockhash", "params": [h]}
-        for i, h in enumerate(range(start, end))
-    ]
-    hashes = extract_driver.checked_batch_results(
-        client, hash_calls, method="getblockhash", start_height=start
-    )
-    for j, block_hash in enumerate(hashes):
-        if not isinstance(block_hash, str) or not block_hash:
-            raise RuntimeError(
-                f"getblockhash returned invalid hash at height {start + j}: {block_hash!r}"
-            )
+    hashes = extract_driver.fetch_block_hashes(client, start, end)
 
     block_calls = [
         {"jsonrpc": "1.0", "id": i, "method": "getblock", "params": [h, 1]}
@@ -120,19 +109,11 @@ def _process_range(
 
         header = parse_parent_header(parent_raw)
 
-        tx = auxpow.get("tx")
-        if not isinstance(tx, dict):
-            tx = {}
-        vin = tx.get("vin")
-        if not isinstance(vin, list):
-            vin = []
-        vout = tx.get("vout")
-        if not isinstance(vout, list):
-            vout = []
+        tx = auxpow.get("tx", {})
+        vin = tx.get("vin", [])
+        vout = tx.get("vout", [])
 
-        first_vin = vin[0] if vin and isinstance(vin[0], dict) else {}
-        raw_scriptsig = first_vin.get("coinbase", "")
-        scriptsig = raw_scriptsig if isinstance(raw_scriptsig, str) else ""
+        scriptsig = vin[0].get("coinbase", "") if vin else ""
         try:
             btc_height = parse_bip34_height(bytes.fromhex(scriptsig))
         except ValueError:
@@ -207,10 +188,7 @@ def main(argv: list[str] | None = None) -> None:
     print(f"Extracting AuxPoW: heights {start} to {args.end - 1} ({total:,} blocks)")
 
     stats = {"auxpow_blocks": 0, "skipped_no_auxpow": 0, "skipped_bad_header": 0}
-    initial_total = sum(stats.values())
-    mode = "a" if args.resume and out_path.exists() and start > args.start else "w"
-    if mode == "a":
-        extract_driver.validate_append_schema(out_path, CSV_COLUMNS)
+    mode = "a" if start > args.start else "w"
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     with open(out_path, mode, newline="") as f:
@@ -250,9 +228,7 @@ def main(argv: list[str] | None = None) -> None:
                 )
                 f.flush()
 
-    extract_driver.reconcile_height_stats(
-        stats, initial_total=initial_total, start=start, end=args.end
-    )
+    extract_driver.reconcile_height_stats(stats, start=start, end=args.end)
     elapsed = time.time() - t_start
     print(f"\nDone in {elapsed / 60:.1f} minutes")
     print(f"  AuxPoW blocks extracted: {stats['auxpow_blocks']:,}")

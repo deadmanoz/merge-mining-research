@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Callable, Sequence
 
 from .auxpow_parse import (
+    VERSION_AUXPOW,
     parse_child_header,
     parse_coinbase_height,
     parse_parent_header,
@@ -40,6 +41,23 @@ BlockGate = Callable[[int, dict], bool]
 # ``child_fields`` is authenticated against the independently fetched child
 # block hash before the callback runs.
 RowParser = Callable[[int, dict, dict], dict]
+
+
+AUXPOW_FLAG_STATS_KEYS = (
+    "auxpow_blocks",
+    "skipped_empty",
+    "skipped_short",
+    "skipped_no_auxpow_flag",
+    "skipped_parse_error",
+)
+
+
+def auxpow_flag_gate(version: int, stats: dict) -> bool:
+    """Keep only blocks setting ``VERSION_AUXPOW``; tally ``skipped_no_auxpow_flag``."""
+    if not (version & VERSION_AUXPOW):
+        stats["skipped_no_auxpow_flag"] += 1
+        return False
+    return True
 
 
 def _default_block_fetch_params(block_hash: str) -> list:
@@ -83,8 +101,25 @@ def checked_batch_results(
     return [item.get("result") for item in ordered]
 
 
+def fetch_block_hashes(rpc, start: int, end: int) -> list[str]:
+    """Batch ``getblockhash`` for heights ``[start, end)`` and require non-empty strings."""
+    hash_calls = [
+        {"jsonrpc": "1.0", "id": i, "method": "getblockhash", "params": [h]}
+        for i, h in enumerate(range(start, end))
+    ]
+    hashes = checked_batch_results(
+        rpc, hash_calls, method="getblockhash", start_height=start
+    )
+    for j, block_hash in enumerate(hashes):
+        if not isinstance(block_hash, str) or not block_hash:
+            raise RuntimeError(
+                f"getblockhash returned invalid hash at height {start + j}: {block_hash!r}"
+            )
+    return hashes
+
+
 def reconcile_height_stats(
-    stats: dict, *, initial_total: int, start: int, end: int
+    stats: dict, *, start: int, end: int, initial_total: int = 0
 ) -> None:
     """Require net height tallies across ``stats`` to equal ``end - start``."""
     expected = end - start
@@ -166,19 +201,7 @@ def run_extraction(
     initial_total = sum(stats.values())
 
     def fetch_range(bs: int, be: int) -> tuple[list[str], list]:
-        hash_calls = [
-            {"jsonrpc": "1.0", "id": i, "method": "getblockhash", "params": [h]}
-            for i, h in enumerate(range(bs, be))
-        ]
-        hashes = checked_batch_results(
-            rpc, hash_calls, method="getblockhash", start_height=bs
-        )
-        for j, block_hash in enumerate(hashes):
-            if not isinstance(block_hash, str) or not block_hash:
-                raise RuntimeError(
-                    f"getblockhash returned invalid hash at height {bs + j}: {block_hash!r}"
-                )
-
+        hashes = fetch_block_hashes(rpc, bs, be)
         block_calls = [
             {
                 "jsonrpc": "1.0",

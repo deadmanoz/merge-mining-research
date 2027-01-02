@@ -372,13 +372,7 @@ SHA256D_STATS = (
     "skipped_no_auxpow_flag",
     "skipped_parse_error",
 )
-FLAG_STATS = (
-    "auxpow_blocks",
-    "skipped_empty",
-    "skipped_short",
-    "skipped_no_auxpow_flag",
-    "skipped_parse_error",
-)
+FLAG_STATS = extract_driver.AUXPOW_FLAG_STATS_KEYS
 THIN_EXTRACTORS = (
     (
         "extract_argentum_auxpow",
