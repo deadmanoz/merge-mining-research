@@ -20,6 +20,7 @@ from emit_auxpow_chainid_sidecar import (  # noqa: E402
     decode_elastos_block_for_sidecar,
     decode_json_block_for_sidecar,
     decode_wire_block_for_sidecar,
+    default_output_for_chain,
     emit_sidecar,
     infer_row,
     main as sidecar_main,
@@ -904,7 +905,7 @@ def test_syscoin_sidecar_resolves_pre_nevm_and_bip9_post_nevm_mainnet_versions()
     adapter = SIDECAR_ADAPTERS["syscoin"]
     stats = _new_sidecar_stats()
 
-    # Live pre-NEVM Syscoin chain-2 mainnet blocks stamp 0x10000104 (chain_id=4096 -> syscoin-chain1).
+    # Live pre-NEVM Syscoin chain-2 mainnet blocks stamp 0x10000104 (chain_id=4096 on syscoin-chain2).
     pre_hdr = _build_child_header_raw(0x10000104, seed_byte=0x41)
     pre_leaf = hash_from_header_bytes(pre_hdr)
     pre_tail, pre_idx, _ = _build_synthetic_auxpow_tail(
@@ -918,7 +919,7 @@ def test_syscoin_sidecar_resolves_pre_nevm_and_bip9_post_nevm_mainnet_versions()
         stats=stats,
     )
     assert pre_row is not None
-    assert pre_row["chain_slug"] == "syscoin-chain1"
+    assert pre_row["chain_slug"] == "syscoin-chain2"
     assert pre_row["nChainIndex"] == pre_idx
     assert pre_row["expected_index_ok"] is True
     assert pre_row["inference_status"] == "inferred"
@@ -1148,10 +1149,32 @@ def test_rpc_batch_fallback_and_resume_recover_failed_heights_without_gaps(
         "chain": "fractal",
         "start_height": 10,
         "btc_difficulty_only": False,
+        "census_db": None,
         "next_height": 13,
         "failed_heights": [11],
         "csv_bytes": out_csv.stat().st_size,
     }
+
+    # Refused partial non-resume scan does not create output_path or report 'Wrote ... rows'.
+    refused_csv = tmp_path / "fractal_refused.csv"
+    non_resume_flaky = build_sidecar_parser().parse_args(
+        [
+            "--chain",
+            "fractal",
+            "--rpc-url",
+            "http://127.0.0.1:18332",
+            "--start",
+            "10",
+            "--end",
+            "13",
+            "--batch-size",
+            "3",
+            "--output",
+            str(refused_csv),
+        ]
+    )
+    assert emit_sidecar(non_resume_flaky, rpc=rpc) == 1
+    assert not refused_csv.exists()
 
     # Second run with --resume retries failed height 11 without duplicating 10 or 12,
     # clears failed_heights, and returns 0.
@@ -1169,6 +1192,7 @@ def test_rpc_batch_fallback_and_resume_recover_failed_heights_without_gaps(
         "chain": "fractal",
         "start_height": 10,
         "btc_difficulty_only": False,
+        "census_db": None,
         "next_height": 13,
         "failed_heights": [],
         "csv_bytes": out_csv.stat().st_size,
@@ -1305,6 +1329,16 @@ def test_resume_checkpoint_survives_interruption_truncates_tail_and_rejects_mism
         SystemExit, match="--blockbook-url is supported only for bitcoin-vault"
     ):
         emit_sidecar(bad_bb_args)
+
+    assert default_output_for_chain("namecoin").name == (
+        "namecoin_auxpow_chainid_sidecar.csv"
+    )
+    assert default_output_for_chain("fractal").name == (
+        "fractal_auxpow_chainid_sidecar.csv"
+    )
+    assert default_output_for_chain("btcv").name == (
+        "bitcoin-vault_auxpow_chainid_sidecar.csv"
+    )
 
     # Resuming with matching args truncates the uncheckpointed tail and finishes without duplicates.
     rpc.interrupt_at_21 = False

@@ -161,12 +161,19 @@ class SidecarChainAdapter:
     skip_dummy_parents: bool = False
     require_parent_outputs: bool = False
     slug_for_version: Callable[[int], str] | None = None
+    expected_chain_id_for_version: Callable[[int], int] | None = None
 
     def resolve_slug(self, child_version: int) -> str:
         """Return the ``auxpow_registry`` slug for a given child block version."""
         if self.slug_for_version is not None:
             return self.slug_for_version(child_version)
         return self.registry_slug
+
+    def resolve_expected_chain_id(self, child_version: int) -> int | None:
+        """Return a version-derived consensus chain ID override when a chain changed IDs."""
+        if self.expected_chain_id_for_version is not None:
+            return self.expected_chain_id_for_version(child_version)
+        return None
 
     def check_version_gate(self, child_version: int) -> str | None:
         """Apply algorithm, AuxPoW-flag, and chain-scope gates in order.
@@ -214,14 +221,6 @@ def _syscoin_chain_id(version: int) -> int:
     pre-NEVM era and ``0x20100180`` (BIP9 ``0x20000000`` | chain ID 16) post-NEVM.
     """
     return ((version & VERSIONBITS_PAYLOAD_MASK) >> 16) & 0xFFFF
-
-
-def _syscoin_slug_for_version(version: int) -> str:
-    return (
-        "syscoin-chain1"
-        if _syscoin_chain_id(version) == SYSCOIN_LEGACY_CHAIN_ID
-        else "syscoin-chain2"
-    )
 
 
 _BLKDAT_RPC_OVERLAYS: dict[str, dict[str, object]] = {
@@ -317,7 +316,7 @@ def _build_adapters() -> dict[str, SidecarChainAdapter]:
             enforce_chain_id=True,
             allowed_chain_ids=(SYSCOIN_CURRENT_CHAIN_ID, SYSCOIN_LEGACY_CHAIN_ID),
             chain_id_fn=_syscoin_chain_id,
-            slug_for_version=_syscoin_slug_for_version,
+            expected_chain_id_for_version=_syscoin_chain_id,
         ),
         SidecarChainAdapter(
             key="terracoin",
@@ -400,6 +399,12 @@ def _build_adapters() -> dict[str, SidecarChainAdapter]:
 SIDECAR_ADAPTERS = _build_adapters()
 
 
+def default_output_for_chain(chain_key: str) -> Path:
+    """Return ``data/<adapter.key>_auxpow_chainid_sidecar.csv`` for ``chain_key``."""
+    adapter = SIDECAR_ADAPTERS[chain_key]
+    return REPO_ROOT / "data" / f"{adapter.key}_auxpow_chainid_sidecar.csv"
+
+
 def connect_census(path: Path | None) -> dict[bytes, ParentCommitment] | None:
     """Load the ``coinbase_mergemining_v1`` census DB into an in-memory commitment map."""
     if path is None:
@@ -456,11 +461,6 @@ def connect_census(path: Path | None) -> dict[bytes, ParentCommitment] | None:
         conn.close()
 
 
-def read_block_files(blocks_dir: Path) -> list[Path]:
-    """Return numbered ``blkNNNN.dat`` files under ``blocks_dir``, excluding ``blkindex.dat``."""
-    return block_data_files(blocks_dir)
-
-
 def detect_xor_key(blocks_dir: Path, cli_key_hex: str | None) -> bytes:
     """Resolve the blk*.dat XOR obfuscation key."""
     if cli_key_hex:
@@ -499,9 +499,10 @@ def infer_row(
     child_header_raw: bytes | None,
     child_version: int,
     auxpow: dict,
-    census_conn: sqlite3.Connection | Mapping[bytes, ParentCommitment] | None,
+    census_conn: Mapping[bytes, ParentCommitment] | None,
     child_hash_internal: bytes | None = None,
     chain_merkle_leaf_internal: bytes | None = None,
+    expected_chain_id: int | None = None,
 ) -> dict[str, object]:
     """Build one FIELDNAMES-shaped sidecar row for a single AuxPoW-bearing child block."""
     if child_hash_internal is None:
@@ -544,9 +545,12 @@ def infer_row(
 
     source_chain = get_chain(chain_slug)
     if source_chain is not None and commitment.merkle_nonce is not None:
+        slot_chain_id = (
+            source_chain.chain_id if expected_chain_id is None else expected_chain_id
+        )
         expected = auxpow_lcg_index(
             commitment.merkle_nonce,
-            source_chain.chain_id,
+            slot_chain_id,
             branch_len,
         )
         expected_index = expected
@@ -675,7 +679,7 @@ def decode_wire_block_for_sidecar(
     adapter: SidecarChainAdapter,
     block_data: bytes,
     *,
-    census_conn: sqlite3.Connection | Mapping[bytes, ParentCommitment] | None,
+    census_conn: Mapping[bytes, ParentCommitment] | None,
     btc_difficulty_only: bool,
     stats: dict[str, int],
     expected_child_hash_display: str | None = None,
@@ -725,6 +729,7 @@ def decode_wire_block_for_sidecar(
             child_version=child_version,
             auxpow=auxpow,
             census_conn=census_conn,
+            expected_chain_id=adapter.resolve_expected_chain_id(child_version),
         )
     except CAUXPOW_PARSE_ERRORS:
         stats["parse_errors"] += 1
@@ -806,7 +811,7 @@ def decode_elastos_block_for_sidecar(
     adapter: SidecarChainAdapter,
     block: Mapping[str, object],
     *,
-    census_conn: sqlite3.Connection | Mapping[bytes, ParentCommitment] | None,
+    census_conn: Mapping[bytes, ParentCommitment] | None,
     btc_difficulty_only: bool,
     stats: dict[str, int],
 ) -> dict[str, object] | None:
@@ -866,6 +871,7 @@ def decode_elastos_block_for_sidecar(
             census_conn=census_conn,
             child_hash_internal=child_hash_internal,
             chain_merkle_leaf_internal=elastos_merkle_leaf,
+            expected_chain_id=adapter.resolve_expected_chain_id(child_version),
         )
     except CAUXPOW_PARSE_ERRORS:
         stats["parse_errors"] += 1
@@ -876,7 +882,7 @@ def decode_json_block_for_sidecar(
     adapter: SidecarChainAdapter,
     block: Mapping[str, object],
     *,
-    census_conn: sqlite3.Connection | Mapping[bytes, ParentCommitment] | None,
+    census_conn: Mapping[bytes, ParentCommitment] | None,
     btc_difficulty_only: bool,
     stats: dict[str, int],
 ) -> dict[str, object] | None:
@@ -966,6 +972,7 @@ def decode_json_block_for_sidecar(
             child_version=child_version,
             auxpow=auxpow,
             census_conn=census_conn,
+            expected_chain_id=adapter.resolve_expected_chain_id(child_version),
         )
     except CAUXPOW_PARSE_ERRORS:
         stats["parse_errors"] += 1
@@ -1066,6 +1073,7 @@ def _load_resume_state(
     chain_key: str,
     base_start: int,
     btc_difficulty_only: bool,
+    census_db: str | None,
 ) -> tuple[int, list[int], int | None]:
     ckpt = _resume_checkpoint_path(output_path)
     csv_nonempty = output_path.is_file() and output_path.stat().st_size > 0
@@ -1095,6 +1103,11 @@ def _load_resume_state(
             f"cannot resume {output_path}: checkpoint btc_difficulty_only "
             f"{data.get('btc_difficulty_only')!r} != {bool(btc_difficulty_only)!r}"
         )
+    if data.get("census_db") != census_db:
+        raise SystemExit(
+            f"cannot resume {output_path}: checkpoint census_db "
+            f"{data.get('census_db')!r} != {census_db!r}"
+        )
     csv_bytes = int(data["csv_bytes"])
     actual_size = output_path.stat().st_size
     if actual_size < csv_bytes:
@@ -1116,6 +1129,7 @@ def _save_resume_state(
     chain_key: str,
     start_height: int,
     btc_difficulty_only: bool,
+    census_db: str | None,
     next_height: int,
     failed_heights: set[int],
     csv_bytes: int,
@@ -1128,6 +1142,7 @@ def _save_resume_state(
                 "chain": chain_key,
                 "start_height": start_height,
                 "btc_difficulty_only": bool(btc_difficulty_only),
+                "census_db": census_db,
                 "next_height": next_height,
                 "failed_heights": sorted(failed_heights),
                 "csv_bytes": csv_bytes,
@@ -1145,7 +1160,7 @@ RowProgressItem = tuple[dict[str, object] | None, str, int | None, bool]
 def _iter_blkdat_rows(
     adapter: SidecarChainAdapter,
     args: argparse.Namespace,
-    census_conn: sqlite3.Connection | Mapping[bytes, ParentCommitment] | None,
+    census_conn: Mapping[bytes, ParentCommitment] | None,
     stats: dict[str, int],
 ) -> Iterator[RowProgressItem]:
     if adapter.blkdat_magic is None:
@@ -1155,7 +1170,7 @@ def _iter_blkdat_rows(
         )
     blocks_dir = Path(args.blocks_dir).expanduser()
     xor_key = detect_xor_key(blocks_dir, args.xor_key_hex)
-    blk_files = read_block_files(blocks_dir)
+    blk_files = block_data_files(blocks_dir)
     if not blk_files:
         raise SystemExit(f"no blk*.dat files found in {blocks_dir}")
 
@@ -1178,7 +1193,7 @@ def _iter_blkdat_rows(
 def _iter_raw_file_rows(
     adapter: SidecarChainAdapter,
     args: argparse.Namespace,
-    census_conn: sqlite3.Connection | Mapping[bytes, ParentCommitment] | None,
+    census_conn: Mapping[bytes, ParentCommitment] | None,
     stats: dict[str, int],
 ) -> Iterator[RowProgressItem]:
     raw_path = Path(args.raw_blocks_file).expanduser()
@@ -1234,7 +1249,7 @@ def _fetch_rpc_range(
     bs: int,
     be: int,
     *,
-    census_conn: sqlite3.Connection | Mapping[bytes, ParentCommitment] | None,
+    census_conn: Mapping[bytes, ParentCommitment] | None,
     btc_difficulty_only: bool,
     stats: dict[str, int],
 ) -> list[RowProgressItem]:
@@ -1320,7 +1335,7 @@ def _iter_height_sequence(
 def _iter_rpc_rows(
     adapter: SidecarChainAdapter,
     args: argparse.Namespace,
-    census_conn: sqlite3.Connection | Mapping[bytes, ParentCommitment] | None,
+    census_conn: Mapping[bytes, ParentCommitment] | None,
     stats: dict[str, int],
     *,
     base_start: int,
@@ -1337,15 +1352,13 @@ def _iter_rpc_rows(
             else _rpc_chain_tip(adapter, client) + 1
         )
     batch_size = max(1, args.batch_size)
-    retries = [h for h in (retry_heights or []) if base_start <= h < min(start, end)]
+    raw_retries = retry_heights or []
 
     if adapter.rpc_mode == "elastos_jsonrpc2":
-        for height in _iter_height_sequence(base_start, start, end, retries):
+        for height in _iter_height_sequence(base_start, start, end, raw_retries):
             stats["blocks"] += 1
             try:
                 block = client.call("getblockbyheight", [height])
-            except ChildHeaderValidationError:
-                raise
             except Exception as exc:
                 stats["fetch_errors"] += 1
                 print(f"  [error] height {height}: {exc}", file=sys.stderr)
@@ -1366,13 +1379,11 @@ def _iter_rpc_rows(
         return
 
     if adapter.rpc_mode == "emercoin_hybrid":
-        for height in _iter_height_sequence(base_start, start, end, retries):
+        for height in _iter_height_sequence(base_start, start, end, raw_retries):
             stats["blocks"] += 1
             try:
                 block_hash = str(client.call("getblockhash", [height])).strip().lower()
                 block = client.call("getblock", [block_hash])
-            except ChildHeaderValidationError:
-                raise
             except Exception as exc:
                 stats["fetch_errors"] += 1
                 print(f"  [error] height {height}: {exc}", file=sys.stderr)
@@ -1406,6 +1417,7 @@ def _iter_rpc_rows(
             yield row, f"h={height}", height, False
         return
 
+    retries = [h for h in raw_retries if base_start <= h < min(start, end)]
     for height in retries:
         try:
             yield from _fetch_rpc_range(
@@ -1469,7 +1481,7 @@ def _iter_rpc_rows(
 def _iter_blockbook_rows(
     adapter: SidecarChainAdapter,
     args: argparse.Namespace,
-    census_conn: sqlite3.Connection | Mapping[bytes, ParentCommitment] | None,
+    census_conn: Mapping[bytes, ParentCommitment] | None,
     stats: dict[str, int],
     *,
     base_start: int,
@@ -1484,8 +1496,6 @@ def _iter_blockbook_rows(
         try:
             block_hash = bb.get_hash_for_height(height).strip().lower()
             raw_hex = bb.get_raw_block(block_hash)
-        except ChildHeaderValidationError:
-            raise
         except Exception as exc:
             stats["fetch_errors"] += 1
             print(f"  [error] height {height}: {exc}", file=sys.stderr)
@@ -1552,13 +1562,14 @@ def write_sidecar_rows(
     resume: bool = False,
     base_start: int = 0,
     btc_difficulty_only: bool = False,
+    census_db: str | None = None,
     initial_next_height: int = 0,
     initial_failed_heights: Iterable[int] = (),
     resume_csv_bytes: int | None = None,
     max_rows: int = 0,
     progress_interval: int = 50_000,
     t0: float | None = None,
-) -> None:
+) -> bool:
     """Write ``FIELDNAMES`` sidecar rows with explicit UTF-8 LF framing.
 
     Non-resume runs stage to a sibling temporary file, refuse partial replacement
@@ -1587,6 +1598,7 @@ def write_sidecar_rows(
                 chain_key=chain_key,
                 start_height=base_start,
                 btc_difficulty_only=btc_difficulty_only,
+                census_db=census_db,
                 next_height=next_height,
                 failed_heights=failed_set,
                 csv_bytes=fh.tell(),
@@ -1618,7 +1630,7 @@ def write_sidecar_rows(
                 )
             finally:
                 flush_checkpoint(handle)
-        return
+        return True
 
     fd, tmp_name = tempfile.mkstemp(
         prefix=f".{output_path.name}.",
@@ -1646,9 +1658,10 @@ def write_sidecar_rows(
                 f"({stats['fetch_errors']:,} fetch errors)",
                 file=sys.stderr,
             )
-            return
+            return False
         os.replace(tmp_path, output_path)
         _resume_checkpoint_path(output_path).unlink(missing_ok=True)
+        return True
     except BaseException:
         tmp_path.unlink(missing_ok=True)
         raise
@@ -1661,12 +1674,17 @@ def emit_sidecar(
 ) -> int:
     """Emit the chain-ID inference sidecar CSV from the configured child-chain source."""
     adapter = SIDECAR_ADAPTERS[args.chain]
-    output_path = Path(args.output).expanduser()
+    output_path = (
+        default_output_for_chain(args.chain)
+        if args.output is None
+        else Path(args.output).expanduser()
+    )
     census_path = (
         None
         if args.no_census or args.census_db is None
         else Path(args.census_db).expanduser()
     )
+    resolved_census = str(census_path.resolve()) if census_path is not None else None
     census_conn = connect_census(census_path)
     stats = _new_stats()
     t0 = time.time()
@@ -1676,92 +1694,88 @@ def emit_sidecar(
     retry_heights: list[int] = []
     resume_csv_bytes: int | None = None
 
-    try:
-        if getattr(args, "blocks_dir", None):
-            if resume:
-                raise SystemExit(
-                    "--resume applies only to --rpc-url and --blockbook-url"
-                )
-            row_iter = _iter_blkdat_rows(adapter, args, census_conn, stats)
-        elif getattr(args, "raw_blocks_file", None):
-            if resume:
-                raise SystemExit(
-                    "--resume applies only to --rpc-url and --blockbook-url"
-                )
-            row_iter = _iter_raw_file_rows(adapter, args, census_conn, stats)
-        elif getattr(args, "blockbook_url", None):
-            if adapter.rpc_mode != "blockbook":
-                raise SystemExit(
-                    f"--blockbook-url is supported only for bitcoin-vault, not {adapter.key}"
-                )
-            base_start = adapter.default_start if args.start is None else args.start
-            resume_start, retry_heights, resume_csv_bytes = (
-                _load_resume_state(
-                    output_path,
-                    adapter.key,
-                    base_start,
-                    bool(args.btc_difficulty_only),
-                )
-                if resume
-                else (base_start, [], None)
-            )
-            row_iter = _iter_blockbook_rows(
-                adapter,
-                args,
-                census_conn,
-                stats,
-                base_start=base_start,
-                start=resume_start,
-                retry_heights=retry_heights,
-            )
-        elif getattr(args, "rpc_url", None) or rpc is not None:
-            base_start = adapter.default_start if args.start is None else args.start
-            resume_start, retry_heights, resume_csv_bytes = (
-                _load_resume_state(
-                    output_path,
-                    adapter.key,
-                    base_start,
-                    bool(args.btc_difficulty_only),
-                )
-                if resume
-                else (base_start, [], None)
-            )
-            row_iter = _iter_rpc_rows(
-                adapter,
-                args,
-                census_conn,
-                stats,
-                base_start=base_start,
-                start=resume_start,
-                retry_heights=retry_heights,
-                rpc=rpc,
-            )
-        else:
+    if getattr(args, "blocks_dir", None):
+        if resume:
+            raise SystemExit("--resume applies only to --rpc-url and --blockbook-url")
+        row_iter = _iter_blkdat_rows(adapter, args, census_conn, stats)
+    elif getattr(args, "raw_blocks_file", None):
+        if resume:
+            raise SystemExit("--resume applies only to --rpc-url and --blockbook-url")
+        row_iter = _iter_raw_file_rows(adapter, args, census_conn, stats)
+    elif getattr(args, "blockbook_url", None):
+        if adapter.rpc_mode != "blockbook":
             raise SystemExit(
-                "one of --blocks-dir, --rpc-url, --blockbook-url, or --raw-blocks-file is required"
+                f"--blockbook-url is supported only for bitcoin-vault, not {adapter.key}"
             )
-
-        write_sidecar_rows(
-            output_path,
-            row_iter,
-            stats=stats,
-            chain_key=adapter.key,
-            resume=resume,
-            base_start=base_start,
-            btc_difficulty_only=bool(args.btc_difficulty_only),
-            initial_next_height=resume_start,
-            initial_failed_heights=retry_heights,
-            resume_csv_bytes=resume_csv_bytes,
-            max_rows=args.max_rows,
-            progress_interval=args.progress_interval,
-            t0=t0,
+        base_start = adapter.default_start if args.start is None else args.start
+        resume_start, retry_heights, resume_csv_bytes = (
+            _load_resume_state(
+                output_path,
+                adapter.key,
+                base_start,
+                bool(args.btc_difficulty_only),
+                resolved_census,
+            )
+            if resume
+            else (base_start, [], None)
         )
-    finally:
-        if isinstance(census_conn, sqlite3.Connection):
-            census_conn.close()
+        row_iter = _iter_blockbook_rows(
+            adapter,
+            args,
+            census_conn,
+            stats,
+            base_start=base_start,
+            start=resume_start,
+            retry_heights=retry_heights,
+        )
+    elif getattr(args, "rpc_url", None) or rpc is not None:
+        base_start = adapter.default_start if args.start is None else args.start
+        resume_start, retry_heights, resume_csv_bytes = (
+            _load_resume_state(
+                output_path,
+                adapter.key,
+                base_start,
+                bool(args.btc_difficulty_only),
+                resolved_census,
+            )
+            if resume
+            else (base_start, [], None)
+        )
+        row_iter = _iter_rpc_rows(
+            adapter,
+            args,
+            census_conn,
+            stats,
+            base_start=base_start,
+            start=resume_start,
+            retry_heights=retry_heights,
+            rpc=rpc,
+        )
+    else:
+        raise SystemExit(
+            "one of --blocks-dir, --rpc-url, --blockbook-url, or --raw-blocks-file is required"
+        )
+
+    published = write_sidecar_rows(
+        output_path,
+        row_iter,
+        stats=stats,
+        chain_key=adapter.key,
+        resume=resume,
+        base_start=base_start,
+        btc_difficulty_only=bool(args.btc_difficulty_only),
+        census_db=resolved_census,
+        initial_next_height=resume_start,
+        initial_failed_heights=retry_heights,
+        resume_csv_bytes=resume_csv_bytes,
+        max_rows=args.max_rows,
+        progress_interval=args.progress_interval,
+        t0=t0,
+    )
 
     elapsed = time.time() - t0
-    print(f"Wrote {stats['written']:,} rows to {output_path}", file=sys.stderr)
+    if published:
+        print(f"Wrote {stats['written']:,} rows to {output_path}", file=sys.stderr)
     print(
         "Scanned "
         f"{stats['blocks']:,} blocks, {stats['auxpow']:,} AuxPoW, "
@@ -1805,8 +1819,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--output",
-        default=str(DEFAULT_OUTPUT),
-        help="Sidecar CSV path",
+        default=None,
+        help="Sidecar CSV path (defaults to data/<chain>_auxpow_chainid_sidecar.csv)",
     )
     parser.add_argument(
         "--start",
