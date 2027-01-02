@@ -114,8 +114,10 @@ def stream_candidates(input_path: Path) -> tuple[dict[str, dict], dict[str, int]
             stats["total"] += 1
             try:
                 rec = json.loads(line)
-            except json.JSONDecodeError:
-                continue
+            except json.JSONDecodeError as exc:
+                raise ValueError(
+                    f"malformed JSONL at line {stats['total']} in {input_path}: {exc}"
+                ) from exc
             ap = rec.get("auxpow")
             if not ap:
                 continue

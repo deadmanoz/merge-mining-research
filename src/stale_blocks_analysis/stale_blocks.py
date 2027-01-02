@@ -462,7 +462,7 @@ def load_bitcoin_vault_stales(min_height: int = MIN_HEIGHT) -> list[dict]:
 
 
 def load_elcash_stales(min_height: int = MIN_HEIGHT) -> list[dict]:
-    """No decoded coinbase outputs. Attribution can use scriptSig markers only."""
+    """Load Electric Cash direct stales (output scripts present without satoshi amounts)."""
     return load_auxpow_validated_stales(_LOADER_SPECS["elcash"], min_height=min_height)
 
 

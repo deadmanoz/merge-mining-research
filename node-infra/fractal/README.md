@@ -1,19 +1,24 @@
 # Fractal Bitcoin node (Dockerised)
 
-Runs `fractald` v0.3.0 in a container for AuxPoW parent-header extraction.
+Runs `fractald` v0.4.0 in a container for AuxPoW parent-header extraction.
 This is the node behind the Fractal integration documented in
 `docs/chains/fractal.md`.
 
 ## Why the pre-built release (no source build)
 
 Fractal upstream publishes x86_64 Linux tarballs at
-`github.com/fractal-bitcoin/fractald-release`. The v0.3.0 binary is
+`github.com/fractal-bitcoin/fractald-release`. The v0.4.0 binary is
 statically linked for all Bitcoin Core dependencies (Boost, OpenSSL,
 libevent, libdb); only glibc/libpthread/libm are dynamic, so an
-`ubuntu:20.04` base matches the upstream build environment and nothing
-needs compiling. The Dockerfile pins the release version but does not pin an
-asset checksum or verify a signature, so a rebuild still relies on the
-upstream release asset remaining unchanged.
+`debian:bookworm-slim` base supplies its required glibc ABI and nothing
+needs compiling. The Dockerfile pins and verifies the release archive's
+SHA-256 before extracting it. Upstream publishes the digest through its
+HTTPS release metadata; this is not a release-signature check.
+
+The [0.4.0 release](https://github.com/fractal-bitcoin/fractald-release/releases/tag/v0.4.0)
+enforces new consensus rules from block 2,100,000. An older node can keep
+following the chain without enforcing those rules. A synced tip alone is
+therefore not an upgrade acceptance check.
 
 ## Datadir
 
@@ -58,7 +63,7 @@ directory alone does not establish that the correct disk is mounted.
 
 ```sh
 just init       # render bitcoin.conf in the datadir
-just build      # build merge-mining-research/fractald:0.3.0
+just build      # build merge-mining-research/fractald:0.4.0
 just up         # start the container
 just logs       # watch IBD progress
 just height     # current block height

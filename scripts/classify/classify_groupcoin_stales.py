@@ -345,7 +345,7 @@ def main() -> int:
     print(f"\n=== Summary ===")
     print(f"  AuxPoW-bearing records:    {stats['auxpow_records']:,}")
     print(f"  Unique PoW-valid parents:  {len(candidates):,}")
-    print(f"  Canonical:                 {len(candidates) - len(all_results):,}")
+    print(f"  Canonical:                 {counts['canonical']:,}")
     print(f"  Stale candidates:          {len(stales):,}")
     print(f"  Valid stales:              {len(validated):,}")
     print(f"  Rejected nBits:            {len(rejected):,}")

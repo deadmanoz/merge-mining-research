@@ -7,7 +7,7 @@
 | Associated Bitcoin parent | BTC height 148,553, dated 2011-10-08 |
 | Network status | Active (still merge-mining Bitcoin; accepted parent timestamps run through 2026-04-13). Recovered from an archival Namecoin Core `blk*.dat` snapshot, with every published height re-verified against a Namecoin node. |
 | AuxPoW chain ID | 1, with strict chain-ID checking |
-| Chronological position | 1 of 27 (first production AuxPoW witness) |
+| Chronological position | 1 of 28 (first production AuxPoW witness) |
 | In Stifter et al. 2018 baseline | **Yes** (one of the paper's seven measured Bitcoin-parent chains; Table 1, and the paper's canonical first AuxPoW chain) |
 | Source tag (in code) | `namecoin` |
 | Loader | `load_namecoin_stales()` in `src/stale_blocks_analysis/stale_blocks.py` |
@@ -346,15 +346,19 @@ normalize to `unknown`. A separate 344,707-row investigation table contains
 335,208 `near`, 1,658 `stale`, and the same 7,841 unknown rows. These are historical
 source classifications, not the current normalized canonical-coverage export.
 The 30 August reclassification of the same 466,184 candidates against current
-Bitcoin Core yields 456,660 canonical, 1,649 accepted direct stale, 32
+Bitcoin Core yields 456,660 canonical, 1,649 direct stale before external
+body-invalid exclusions (1,639 accepted direct stale in `namecoin_validated_stales.csv`
+after excluding 10 externally verified body-invalid parents), 32
 `error_block`, and 7,843 unknown rows. That same-generation source drives the
 committed Monitor projection.
 
 The public loader therefore continues to exclude `classification == "unknown"`
 rows. No public claim is made here that those rows are deep Bitcoin
 reorganisations or that they belong to a particular Bitcoin-derived chain.
-The publication-facing relevance pass retains 18 of them as observations: 8
-meet the strict BTC-orphan relevance rule and 10 meet the weak rule. They remain
+The publication-facing relevance pass retains 16 of them in the final projected
+observations: 8 meet the strict BTC-orphan relevance rule and 8 meet the weak
+rule (after two former weak observations were promoted to accepted stale
+descendants in the 6 October refresh). They remain
 `classification == "unknown"`, are not direct-stale promotions, and appear only
 in the strict/weak and monitor evidence artifacts.
 

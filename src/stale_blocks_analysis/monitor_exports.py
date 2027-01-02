@@ -712,6 +712,33 @@ def build_monitor_evidence_exports(
             stats,
             orphan_verdicts,
         )
+        # Hydrate missing canonical Bitcoin heights from the committed RPC-verified
+        # canonical companion table when a full inventory omitted btc_height.
+        canonical_lookup_path = (
+            data_dir / "canonical" / f"{source.chain}_canonical_blocks.csv"
+        )
+        if canonical_lookup_path.is_file() and any(
+            row.get("classification") == "canonical"
+            and not (row.get("btc_height") or "").strip()
+            for row in rows
+        ):
+            canonical_heights: dict[str, str] = {}
+            with canonical_lookup_path.open(newline="") as handle:
+                for crow in csv.DictReader(handle):
+                    chash = normalize_hash(crow.get("btc_header_hash"))
+                    cheight = (crow.get("btc_height") or "").strip()
+                    if is_hash(chash) and int_or_none(cheight) is not None:
+                        canonical_heights[chash] = cheight
+            for row in rows:
+                if (
+                    row.get("classification") == "canonical"
+                    and not (row.get("btc_height") or "").strip()
+                ):
+                    matched_h = canonical_heights.get(
+                        normalize_hash(row.get("btc_header_hash")), ""
+                    )
+                    if matched_h:
+                        row["btc_height"] = matched_h
         kept, counts = _monitor_rows_and_counts(
             rows,
             orphan_verdicts,
@@ -736,7 +763,7 @@ def build_monitor_evidence_exports(
             write_csv(artifact_path, kept, artifact_fields)
             reported_artifact_path = reported_child_path(artifact_name)
             artifacts[source.chain] = reported_artifact_path
-        notes_parts = sorted(stats.notes)
+        notes_parts = stats.rendered_notes()
         if stats.classifications.get("unknown", 0) and not inventory_available:
             notes_parts.append("unknown_rows_present_no_relevance_inventory")
         if source.artifact_scope == "partial_canonical_subset":

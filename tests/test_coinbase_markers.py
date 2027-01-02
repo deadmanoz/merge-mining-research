@@ -310,6 +310,42 @@ def test_hathor_scriptsig_variant_not_confused_with_pool_tag():
     assert classify_scriptsig_extras(sig, auxpow_offset=5) == []
 
 
+def test_duplicate_auxpow_magic_rejected():
+    valid = AUXPOW_MAGIC + (b"\x11" * 32) + b"\x10\x00\x00\x00\x00\x00\x00\x00"
+    assert parse_auxpow_marker(valid + AUXPOW_MAGIC + b"\x00" * 40) is None
+
+
+def test_hathor_magic_inside_auxpow_merkle_root_or_nonce_ignored():
+    # "Hath" (48617468) appearing inside the 32-byte AuxPoW root or 8-byte tail
+    # must be masked out as part of the 44-byte AuxPoW commitment span.
+    prefix = bytes.fromhex("03b6730e2c")
+    root_with_hath = b"Hath" + b"\x00" * 28
+    tail_with_hath = b"\x10\x00\x00\x00Hath"
+    sig = prefix + AUXPOW_MAGIC + root_with_hath + tail_with_hath
+    assert classify_scriptsig_extras(sig, auxpow_offset=len(prefix)) == []
+
+
+def test_parse_op_return_payloads_multi_push_and_truncated_markers():
+    from stale_blocks_analysis.coinbase_markers import parse_op_return_payloads
+
+    multi = b"\x6a\x04ABCD\x0512345"
+    assert parse_op_return_payloads(multi) == [b"ABCD", b"12345"]
+    # A valid first push followed by a truncated trailing push retains the valid first push.
+    trailing_trunc = b"\x6a\x04ABCD\x10123"
+    assert parse_op_return_payloads(trailing_trunc) == [b"ABCD"]
+    assert parse_op_return_payload(trailing_trunc) == b"ABCD"
+    assert parse_op_return_payloads(b"\x6a") is None
+    assert parse_op_return_payload(b"\x6a") is None
+
+    # Truncated VCash commitment (6a24b9e11b6d) and truncated RSKBLOCK: (6a2952534b424c4f434b3a)
+    vcash_short = bytes.fromhex("6a24b9e11b6d")
+    rsk_short = bytes.fromhex("6a2952534b424c4f434b3a")
+    m_vcash = classify_op_return(vcash_short, vout=1)
+    m_rsk = classify_op_return(rsk_short, vout=2)
+    assert m_vcash is not None and m_vcash.name == "vcash_truncated"
+    assert m_rsk is not None and m_rsk.name == "rsk_truncated"
+
+
 # ── Sanity: registry consistency ─────────────────────────────────────────
 
 

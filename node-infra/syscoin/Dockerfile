@@ -1,12 +1,12 @@
-# Syscoin Core v5.1.0 runtime using the preserved native Linux binaries.
+# Syscoin Core v5.1.2 runtime using verified upstream Linux binaries.
 #
 # This image deliberately does not compile or upgrade Syscoin. The binaries
-# are supplied from the reviewed private archive and their hashes are checked
+# are supplied from a verified release or private archive and their hashes are checked
 # during the image build.
 FROM debian:bookworm-slim
 
-ARG SYSCOIND_SHA256=b181090eaaa8761270ec9da05743da1f1dc4d9c765975723fd68181faa73cdad
-ARG SYSCOIN_CLI_SHA256=a93a0b4e1b625172f074eabe303aff441489ebd055c7b90b2ce8e64b5dba584f
+ARG SYSCOIND_SHA256=a89cb0abf68f457dda5f9fffbb999dbf3a1da69bacda7444475f87aed156c5a8
+ARG SYSCOIN_CLI_SHA256=9d0b6c47e1bdfa2ec84502b644a949c8591a19b4addc93ac72997804ca74c583
 
 RUN groupadd --gid 1000 syscoin \
     && useradd --uid 1000 --gid 1000 --create-home --home-dir /home/syscoin syscoin

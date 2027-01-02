@@ -3,7 +3,10 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: ${RSK_IMAGE:-merge-mining-research/rsk:9.0.1}
+      args:
+        - RSK_JAR_FILE
+        - RSK_JAR_SHA256
+    image: ${RSK_IMAGE:-merge-mining-research/rsk:9.0.4}
     platform: linux/amd64
     container_name: ${RSK_CONTAINER_NAME:-rskj}
     network_mode: host
@@ -24,7 +27,7 @@ services:
       - -Xms4g
       - -Xmx8g
       - -cp
-      - /opt/rsk/rskj-core-9.0.1-VETIVER-all.jar
+      - /opt/rsk/${RSK_JAR_FILE:-rskj-core-9.0.4-VETIVER-all.jar}
       - co.rsk.Start
       - --main
       - --sync-mode=full

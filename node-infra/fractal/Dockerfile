@@ -1,31 +1,33 @@
-# Fractal Bitcoin (fractald v0.3.0) in a container.
+# Fractal Bitcoin (fractald v0.4.0) in a container.
 #
 # Fractal is an unbranded Bitcoin Core fork; upstream ships pre-built x86_64
 # Linux tarballs, so this image just downloads the official release artifact
 # and lays it out under /usr/local. The bitcoind binary is statically linked
 # for Bitcoin Core deps (Boost / OpenSSL / libevent / libdb baked in); only
-# libc/libpthread/libm are dynamic, so ubuntu:20.04 base is plenty.
+# libc/libpthread/libm are dynamic; Debian bookworm supplies the required ABI.
 #
 # Datadir is /home/fractal/.fractal (bind-mounted from the host via
 # docker-compose; point it at a large disk — archival mode needs ~2 TB).
 
-FROM ubuntu:20.04 AS download
+FROM debian:bookworm-slim AS download
 
-ARG FRACTAL_VERSION=0.3.0
-ARG FRACTAL_TARBALL=fractald-${FRACTAL_VERSION}-x86_64-linux-gnu-ubuntu-20.04.tar.gz
+ARG FRACTAL_VERSION=0.4.0
+ARG FRACTAL_TARBALL=fractald-${FRACTAL_VERSION}-x86_64-linux-gnu.tar.gz
 ARG FRACTAL_URL=https://github.com/fractal-bitcoin/fractald-release/releases/download/v${FRACTAL_VERSION}/${FRACTAL_TARBALL}
+ARG FRACTAL_SHA256=26f44e52e8d720c44cfb6954a900f2e5042d0c9d8285d4252916fce958a1d90f
 ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update && apt-get install -y --no-install-recommends         ca-certificates wget     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /opt
 RUN wget -q "${FRACTAL_URL}" \
+    && printf '%s  %s\n' "${FRACTAL_SHA256}" "${FRACTAL_TARBALL}" | sha256sum --check --strict - \
     && tar xzf "${FRACTAL_TARBALL}" \
     && mv fractald-${FRACTAL_VERSION}-x86_64-linux-gnu fractald \
     && rm "${FRACTAL_TARBALL}"
 
 # --- runtime stage ----------------------------------------------------------
-FROM ubuntu:20.04 AS runtime
+FROM debian:bookworm-slim AS runtime
 
 ENV DEBIAN_FRONTEND=noninteractive
 

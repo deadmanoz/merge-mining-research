@@ -5,7 +5,7 @@
 | Ticker | ROD |
 | PowData evidence start | Earliest retained SHA256d PowData observation at child height 2, timestamped 2022-06-09 18:00:26 UTC |
 | Network status | Active at the 2026-09-08 archival snapshot |
-| Chronological position | 25 of 27 (after Electric Cash; before Lyncoin) |
+| Chronological position | 25 of 28 (after Electric Cash; before Lyncoin) |
 | In Stifter et al. 2018 baseline | **No** (ROD launched after the paper's measurement window) |
 | PowData chain ID | `1899` |
 | Source tag (in code) | `rod` |

@@ -602,6 +602,16 @@ def write_classifier_outputs(
             output_row["expected_nbits"] = ""
             output_row["rejection_reason"] = ""
         bucket.append(output_row)
+    validation_unknown = [
+        s
+        for s in buckets["stale"]
+        if str(s.get("validation_status", "")).startswith("UNKNOWN:")
+    ]
+    if validation_unknown:
+        raise RuntimeError(
+            "stale validation is incomplete; refusing to replace outputs "
+            f"({len(validation_unknown)} of {len(buckets['stale'])} stale candidates UNKNOWN)"
+        )
     excluded = load_error_block_keys(error_blocks_path)
     validated = [
         s
@@ -817,17 +827,6 @@ def run_classifier(
 
     route_rejected_stale_rows(stales)
     stales = [row for row in stales if row["classification"] == "stale"]
-
-    validation_unknown = [
-        row
-        for row in stales
-        if str(row.get("validation_status", "")).startswith("UNKNOWN:")
-    ]
-    if validation_unknown:
-        raise RuntimeError(
-            "stale validation is incomplete; refusing to replace outputs "
-            f"({len(validation_unknown)} of {len(stales)} stale candidates UNKNOWN)"
-        )
 
     counts = write_classifier_outputs(
         all_results,

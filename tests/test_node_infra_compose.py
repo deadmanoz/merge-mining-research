@@ -455,3 +455,60 @@ def test_mutated_live_bootstrap_import_is_rejected(tmp_path):
     service = render_service(files, TERRACOIN_LIVE_ENV, "terracoind")
     with pytest.raises(AssertionError):
         assert_no_bootstrap_import(service["command"])
+
+
+@pytest.mark.parametrize("chain", ["terracoin", "qbit"])
+def test_hardened_archival_service_keeps_data_and_scopes_access(chain):
+    """Exercise the actual overlay merge, including removal of host networking."""
+    if chain == "terracoin":
+        files = [*TERRACOIN_LIVE, TERRACOIN_DIR / "compose.hardened.yml"]
+        env = {
+            **TERRACOIN_LIVE_ENV,
+            "LEGACY_MONITOR_CIDR": "172.19.0.0/16",
+            "TERRACOIN_BRIDGE_CIDR": "172.30.31.0/24",
+            "TERRACOIN_BRIDGE_GATEWAY": "172.30.31.1",
+        }
+        name, datadir, rpc_port = "terracoind", TERRACOIN_DATADIR, 13332
+        config_target = f"{datadir}/terracoin.conf"
+    else:
+        directory = REPO_ROOT / "node-infra" / "qbit"
+        files = [directory / "docker-compose.yml", directory / "compose.hardened.yml"]
+        env = {
+            "QBIT_DATA_DIR": "/srv/mmr-compose-policy-test/qbit",
+            "QBIT_CONFIG_FILE": "/srv/mmr-compose-policy-test/qbit.conf",
+            "QBIT_RPC_BIND": RPC_BIND,
+            "QBIT_BRIDGE_CIDR": "172.30.32.0/24",
+            "QBIT_BRIDGE_GATEWAY": "172.30.32.1",
+        }
+        name, datadir, rpc_port = "qbit", "/data", 8354
+        config_target = "/config/qbit.conf"
+    result = render(files, env)
+    assert result.returncode == 0, result.stderr
+    rendered = json.loads(result.stdout)
+    service = rendered["services"][name]
+    assert not service.get("network_mode")
+    assert set(service["networks"]) == {"isolated"}
+    assert rendered["networks"]["isolated"]["driver"] == "bridge"
+    assert len(service["ports"]) == 1
+    assert service["ports"][0]["host_ip"] == RPC_BIND
+    assert service["ports"][0]["target"] == rpc_port
+    assert not service.get("privileged", False)
+    assert service["cap_drop"] == ["ALL"]
+    assert "no-new-privileges:true" in service["security_opt"]
+    assert service["read_only"] is True
+    assert_live_resource_limits(service)
+    assert int(service["memswap_limit"]) == 5 * 1024**3
+    assert_default_restart_disabled(service)
+    assert_retained_bind_noncreating(service, datadir)
+    config = assert_retained_bind_noncreating(service, config_target)
+    assert config["read_only"] is True
+    assert len(service["volumes"]) == 2
+    command = service["command"]
+    assert_no_bootstrap_import(command)
+    assert "-blocksonly=1" in command
+    assert "-listen=0" in command
+    assert "-dnsseed=0" in command
+    assert not any(arg.startswith("-reindex") for arg in command)
+    if chain == "qbit":
+        for flag in ("-prune=0", "-prunewitnesses=0", "-assumevalid=0", "-txindex=1"):
+            assert flag in command

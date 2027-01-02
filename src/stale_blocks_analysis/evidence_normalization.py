@@ -23,7 +23,12 @@ from .coinbase_output_claims import (
     parse_coinbase_output_claims,
     render_coinbase_outputs_column,
 )
-from .config import CHAIN_SPECS, DATA_DIR, HISTORICAL_CHILD_HEADER_CHAINS, PROJECT_ROOT
+from .config import (
+    CHAIN_SPECS,
+    DATA_DIR,
+    HISTORICAL_CHILD_HEADER_CHAINS,
+    PROJECT_ROOT,
+)
 from .error_blocks import load_error_block_keys
 from .evidence_sources import (
     CHILD_HEIGHT_AUTHENTICATED,
@@ -143,7 +148,18 @@ class SourceStats:
     missing_btc_header_hex: int = 0
     missing_coinbase_scriptsig_hex: int = 0
     missing_coinbase_outputs: int = 0
+    publication_exclusions: int = 0
     notes: set[str] = field(default_factory=set)
+
+    def rendered_notes(self) -> list[str]:
+        combined = {
+            note
+            for note in self.notes
+            if not note.startswith("publication_exclusions=")
+        }
+        if self.publication_exclusions:
+            combined.add(f"publication_exclusions={self.publication_exclusions}")
+        return sorted(combined)
 
 
 def safe_path(path: Path | None, *, chain: str = "") -> str:
@@ -625,8 +641,15 @@ def merge_stats(a: SourceStats, b: SourceStats) -> SourceStats:
         missing_coinbase_outputs=(
             a.missing_coinbase_outputs + b.missing_coinbase_outputs
         ),
+        publication_exclusions=a.publication_exclusions + b.publication_exclusions,
     )
-    merged.notes = a.notes | b.notes
+    merged.notes = {
+        note
+        for note in (a.notes | b.notes)
+        if not note.startswith("publication_exclusions=")
+    }
+    if merged.publication_exclusions:
+        merged.notes.add(f"publication_exclusions={merged.publication_exclusions}")
     return merged
 
 
@@ -778,7 +801,8 @@ def collect_source_rows(
         if not normalized["coinbase_outputs"]:
             stats.missing_coinbase_outputs += 1
     if excluded_count:
-        stats.notes.add(f"publication_exclusions={excluded_count}")
+        stats.publication_exclusions += excluded_count
+        stats.notes.add(f"publication_exclusions={stats.publication_exclusions}")
     return rows, stats
 
 
@@ -822,7 +846,7 @@ def count_row(
         "missing_coinbase_scriptsig_hex": stats.missing_coinbase_scriptsig_hex,
         "missing_coinbase_outputs": stats.missing_coinbase_outputs,
         "canonical_evidence_status": canonical_evidence_status(source, stats),
-        "notes": "; ".join(sorted(stats.notes)),
+        "notes": "; ".join(stats.rendered_notes()),
     }
 
 

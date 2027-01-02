@@ -103,9 +103,8 @@ def run_extraction(
     ``gate`` returning False skips the block after it tallies its own reason.
     A malformed AuxPoW is ``skipped_parse_error``. Only a passing gate reaches
     child-header authentication. A failed batch is retried one height at a
-    time. Append mode requires the existing header to match ``csv_columns``.
-    A missing key in ``stats`` is recorded as ``skipped_parse_error`` and the
-    row is dropped.
+    time; a height that fails its individual retry aborts the extraction.
+    Append mode requires the existing header to match ``csv_columns``.
     """
     mode = "a" if append else "w"
     if append:
@@ -117,6 +116,11 @@ def run_extraction(
             for i, h in enumerate(range(bs, be))
         ]
         hash_results = sorted(rpc.batch(hash_calls), key=lambda x: x["id"])
+        for j, item in enumerate(hash_results):
+            if item.get("error") is not None:
+                raise RuntimeError(
+                    f"getblockhash failed at height {bs + j}: {item['error']}"
+                )
         hashes = [r["result"] for r in hash_results]
 
         block_calls = [
@@ -129,6 +133,11 @@ def run_extraction(
             for i, h in enumerate(hashes)
         ]
         block_results = sorted(rpc.batch(block_calls), key=lambda x: x["id"])
+        for j, item in enumerate(block_results):
+            if item.get("error") is not None:
+                raise RuntimeError(
+                    f"{block_fetch_method} failed at height {bs + j}: {item['error']}"
+                )
         hex_blocks = [r["result"] for r in block_results]
 
         for i, hx in enumerate(hex_blocks):
@@ -171,13 +180,7 @@ def run_extraction(
             except Exception as e:
                 print(f"\n  ! batch {bs}-{be} failed: {e}; retrying individually")
                 for h in range(bs, be):
-                    try:
-                        extract_range(h, h + 1)
-                    except ChildHeaderValidationError:
-                        raise
-                    except Exception as e2:
-                        print(f"    skip h={h}: {e2}")
-                        stats["skipped_parse_error"] += 1
+                    extract_range(h, h + 1)
             processed += be - bs
             if processed % progress_interval < batch_size:
                 elapsed = time.time() - t0
@@ -250,9 +253,8 @@ def run_standard_extractor_cli(
 ) -> None:
     """Thin raw-hex CLI. Does not build an ``RpcClient`` or read child-chain env.
 
-    ``stats_keys`` is the insertion-order tuple the wrapper prints. A missing
-    key becomes ``skipped_parse_error`` inside ``run_extraction`` and the row
-    is dropped.
+    ``stats_keys`` is the insertion-order tuple the wrapper prints. A height
+    that fails its individual retry aborts ``run_extraction``.
     """
     if spec.activation_height is None:
         raise ValueError(

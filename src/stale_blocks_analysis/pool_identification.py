@@ -8,7 +8,7 @@ import hashlib
 import json
 
 from .bitcoin_binary import _b58_decode_to_hash160, _bech32_decode_to_program
-from .coinbase_markers import parse_op_return_payload
+from .coinbase_markers import parse_op_return_payloads
 from .coinbase_output_claims import (
     CoinbaseOutputClaim,
     recipient_hash160_for_script,
@@ -175,14 +175,25 @@ def _payout_address_problem(addr: str) -> str | None:
 def _payout_script(addr: str) -> bytes | None:
     """Whole script, not hash160: the same 20 bytes under another template differ.
 
-    P2WSH, P2TR, and witness v1+ return None and stay unused.
+    Supports P2PKH, P2SH, P2WPKH (v0 <20>), P2WSH (v0 <32>), and P2TR (v1 <32>).
     """
     lowered = addr.lower()
     if lowered.startswith("bc1"):
         program = _bech32_decode_to_program(addr)
-        if program is None or not lowered.startswith("bc1q") or len(program) != 20:
+        if program is None:
             return None
-        return b"\x00\x14" + program  # P2WPKH: v0 <20>
+        pos = lowered.rfind("1")
+        if pos < 1 or pos + 7 > len(lowered):
+            return None
+        witver_char = lowered[pos + 1]
+        witver = _BECH32_CHARSET.find(witver_char)
+        if witver == 0 and len(program) == 20:
+            return b"\x00\x14" + program  # P2WPKH: v0 <20>
+        if witver == 0 and len(program) == 32:
+            return b"\x00\x20" + program  # P2WSH: v0 <32>
+        if witver == 1 and len(program) == 32:
+            return b"\x51\x20" + program  # P2TR: v1 <32>
+        return None
     h160 = _b58_decode_to_hash160(addr)
     if h160 is None:
         return None
@@ -373,9 +384,12 @@ def _build_runtime_pool_tables() -> tuple[list[tuple[bytes, str]], dict[bytes, s
         ),
         key=lambda x: -len(x[0]),
     )
-    runtime_tags = upstream_tags + LOCAL_POOL_TAGS
+    runtime_tags = sorted(
+        upstream_tags + LOCAL_POOL_TAGS,
+        key=lambda x: -len(x[0]),
+    )
 
-    # Keyed by script. P2WSH and P2TR do not fit this lookup.
+    # Keyed by complete scriptPubKey (P2PKH, P2SH, P2WPKH, P2WSH, P2TR).
     upstream_addrs: dict[bytes, str] = {}
     for addr, entry in data["payout_addresses"].items():
         script = _payout_script(addr)
@@ -449,17 +463,17 @@ def identify_pool_detailed(
             if tag in sig:
                 return name, "tag"
 
-    # Search the OP_RETURN payload only. Raw script bytes include the push length.
+    # Search every pushed OP_RETURN payload. Raw script bytes include push lengths.
     if exact_outputs:
         for _value, spk in exact_outputs:
-            payload = parse_op_return_payload(spk)
-            if payload:
-                for tag, name in pool_tags:
-                    if tag in payload:
-                        return name, "op_return"
+            for payload in parse_op_return_payloads(spk) or ():
+                if payload:
+                    for tag, name in pool_tags:
+                        if tag in payload:
+                            return name, "op_return"
 
-        # Exact P2PKH, P2SH, and P2WPKH scripts. P2PK may also match the
-        # P2PKH address of its pubkey. P2SH and witness stay distinct.
+    # Exact P2PKH, P2SH, P2WPKH, P2WSH, and P2TR scripts. P2PK may also match
+    # the P2PKH address of its pubkey. P2SH and witness stay distinct.
     if outputs is not None:
         for _value, spk in outputs:
             name = addr_pools.get(spk)

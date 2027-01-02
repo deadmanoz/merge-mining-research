@@ -1,14 +1,20 @@
 # Elastos node
 
-This workspace runs the preserved Elastos v1.0.2 native release on Linux. It
-is a runtime profile for the exact binaries selected in the private migration
-record; it does not build Elastos. The image runs as UID/GID 1000, uses Linux
+This workspace packages verified Elastos v1.0.3 native binaries on Linux.
+It does not compile Elastos. The image runs as UID/GID 1000, uses Linux
 host networking, has no automatic restart by default, and keeps the node in
 the foreground.
 
+The [upstream announcement](https://blog.elastos.net/announcement/ela-v1-0-3/)
+requires this release before mainnet block 2,339,500. Existing data remains
+supported without a resync. Verify its standard Linux x86_64 package against
+SHA-256 `e173ceb85aa798b76ef55a27ac50c1e0ce0d9c31228f468ba47ccb6bf35c9c52`.
+The Dockerfile also checks the two extracted binary hashes published there.
+Select `ELASTOS_IMAGE` explicitly when retaining an older historical image.
+
 The build expects the ignored `ela` and `ela-cli` files in this directory.
-Copy those two binaries from the reviewed archive after verifying its
-checksums. Do not copy a source checkout, blockchain data, or operator config
+Copy those two binaries from the verified release or reviewed archive after
+checking its hashes. Do not copy a source checkout, blockchain data, or operator config
 into this build context. The Dockerfile allowlist excludes `.git`, `.env`,
 configs, data, caches, and every other file.
 

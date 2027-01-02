@@ -5,7 +5,7 @@ default:
 config:
     docker compose config --quiet
 
-# Build from the two preserved binaries in the local ignored context.
+# Build and test the pinned source archive in the ignored context.
 build:
     docker compose build
 

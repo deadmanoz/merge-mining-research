@@ -163,13 +163,30 @@ lint:
 check-leaks:
     #!/usr/bin/env bash
     set -uo pipefail
-    baseline='192\.168\.|10\.0\.0\.|/mnt/|archival notes|project memory'
-    pattern="$baseline"
+    baseline='(^|[^0-9.])(192\.168\.|10\.(0\.0|10|20|21|22)\.|100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.)[0-9]|/mnt/|archival notes|project memory'
+    rfc_supernets='(10\.0\.0\.0/8|100\.64\.0\.0/10|192\.168\.0\.0/16)'
+    extra=''
     if [ -f .leak-tokens ]; then
         extra=$(grep -vE '^[[:space:]]*(#|$)' .leak-tokens | paste -sd '|' -)
-        [ -n "$extra" ] && pattern="$pattern|$extra"
     fi
-    if git grep -nIE "$pattern" -- . ':!justfile' ':!.leak-tokens.example'; then
+    hits=$(
+        {
+            git grep -nIE "$baseline" -- . ':!justfile' ':!.leak-tokens.example' \
+                | awk -v rfc="$rfc_supernets" -v pat="$baseline" '{
+                    p1 = index($0, ":")
+                    rest = substr($0, p1 + 1)
+                    p2 = index(rest, ":")
+                    line = substr(rest, p2 + 1)
+                    gsub(rfc, "", line)
+                    if (line ~ pat) print $0
+                }'
+            if [ -n "$extra" ]; then
+                git grep -nIE "$extra" -- . ':!justfile' ':!.leak-tokens.example'
+            fi
+        } | sort -u
+    )
+    if [ -n "$hits" ]; then
+        printf '%s\n' "$hits"
         echo "FAIL: private-infra token found in tracked files (see above)"
         exit 1
     fi

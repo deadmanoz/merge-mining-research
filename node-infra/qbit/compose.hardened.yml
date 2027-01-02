@@ -1,0 +1,39 @@
+# Confirmed-block archival service; install the host isolation policy first.
+services:
+  qbit:
+    networks: [isolated]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777"]
+    mem_limit: 4g
+    memswap_limit: 5g
+    cpus: 2
+    pids_limit: 256
+    logging:
+      driver: json-file
+      options:
+        max-size: 20m
+        max-file: "3"
+    command:
+      - qbitd
+      - -datadir=/data
+      - -conf=/config/qbit.conf
+      - -prune=0
+      - -prunewitnesses=0
+      - -assumevalid=0
+      - -txindex=1
+      - -printtoconsole
+      - -nodebuglogfile
+      - -listen=0
+      - -dnsseed=0
+      - -blocksonly=1
+networks:
+  isolated:
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.name: mmr-qbit
+    ipam:
+      config:
+        - subnet: ${QBIT_BRIDGE_CIDR:?set an unused dedicated subnet}
+          gateway: ${QBIT_BRIDGE_GATEWAY:?set the dedicated bridge gateway}

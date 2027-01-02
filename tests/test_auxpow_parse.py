@@ -462,6 +462,18 @@ def test_read_auxpow_empty_branches():
     assert aux["chain_merkle_branch"] == []
 
 
+def test_read_auxpow_and_merkle_branch_reject_truncation():
+    with pytest.raises(ValueError, match="truncated merkle branch"):
+        ap.read_merkle_branch(b"\x02" + b"\x11" * 32, 0)
+
+    coinbase = _legacy_coinbase_tx()
+    parent = _build_header(1, b"\x00" * 32, b"\x00" * 32, 100, 0x1D00FFFF, 0)
+    full = _build_auxpow(coinbase, [b"\x01" * 32], 0, [], 0, parent)
+    for cut in (10, len(coinbase) + 10, len(full) - 1):
+        with pytest.raises((ValueError, struct.error)):
+            ap.read_auxpow(full[:cut], 0)
+
+
 # ---------------------------------------------------------------------------
 # parse_coinbase_height
 # ---------------------------------------------------------------------------

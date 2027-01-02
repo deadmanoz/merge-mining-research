@@ -315,6 +315,12 @@ def fetch_mainchain_status(
         # Responses come back sorted by id, matching this chunk.
         responses = rpc.batch(payload)
         for i, block_hash in enumerate(chunk):
+            error = responses[i].get("error")
+            if error is not None:
+                if isinstance(error, dict) and error.get("code") == -5:
+                    out[block_hash] = {"exists": False, "on_mainchain": False}
+                    continue
+                raise RuntimeError(f"getblockheader failed for {block_hash}: {error}")
             result = responses[i].get("result")
             if not result:
                 out[block_hash] = {"exists": False, "on_mainchain": False}

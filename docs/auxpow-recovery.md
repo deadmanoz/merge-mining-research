@@ -24,7 +24,7 @@ The 20 July 2026 audit replayed all 3,652 then-accepted direct observations
 against Bitcoin Core tip 958,882. Every row passed its available checks. The
 3 August source reclassification added 44 Elastos and Syscoin direct
 observations that passed the same profile against Bitcoin Core. This includes
-active-parent linkage and median-time-past for the complete set; RSK's 353 rows
+active-parent linkage and median-time-past for the complete set; RSK's 351 rows
 remain unable to test coinbase scriptSig length or BIP34 prefix because the
 required coinbase data is not recoverable.
 The 30 August same-generation Namecoin and Fractal refresh added 33 further
@@ -304,7 +304,7 @@ analysis over those labels lives in the companion `stale_rate_analysis` repo
   transition for alternative historical branches, so the project applies the
   contemporaneous rule explicitly. From heights 363,725 and 388,381, the
   version must also meet BIP66's minimum 3 and BIP65's minimum 4 respectively.
-  The error-blocks dataset (`data/error-blocks/error_blocks.csv`) removes 31
+  The error-blocks dataset (`data/error-blocks/error_blocks.csv`) removes 55
   historical consensus-invalid candidates. RSK cannot
   expose the coinbase field because its proof stores a midstate-compressed
   coinbase, so its matching exclusions are applied by exact cross-chain

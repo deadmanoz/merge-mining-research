@@ -82,31 +82,39 @@ not what decides it. What decides it is whether the block's ancestry within
 that window IS the canonical chain, and for a direct stale it is, by the same
 node lookup that made it a direct stale in the first place.
 
-The cutover can therefore diverge from Core in one case, not two: a stale-fork
+The cutover can therefore diverge from Core in one case: a stale-fork
 block whose branch left the canonical chain *before* activation. Core judges it
 against the rolling threshold state on its own fork, where a different version
 mix can give a different verdict. That is the descendant path, and it is why
 `descendant_consensus_rules` refuses to promote a descendant on a version rule
-alone. The negative-version headers produced by
-version-rolling/overt ASICBoost are a genuinely subtle instance of the same
-problem: their `nVersion` reads as below the minimum under a naive comparison,
-but the rolling-threshold and version-bit semantics make the cutover verdict
-unreliable for them. A future exact IsSuperMajority implementation is tracked
-as GitHub issue #21; until it lands, treat the minimum-version tokens as
-canonical-context verdicts, not universal ones.
+alone. By contrast, high-bit headers (`0x80000000..0xFFFFFFFF`) produced by
+broken version-rolling masks (such as BTC.com's October 2018 cluster at heights
+543,804, 544,024, and 544,600) are genuinely consensus-invalid (`bad-version`):
+Bitcoin Core stores `CBlockHeader::nVersion` as signed `int32_t` and checks
+`block.nVersion < 4` in `ContextualCheckBlockHeader`, which is why BIP320
+restricts version-rolling to `0x1fffe000`. A future exact `IsSuperMajority`
+fork-ancestry replay is tracked as GitHub issue #21; until it lands, treat the
+minimum-version tokens as canonical-context verdicts, not universal descendant
+ones.
 
 The `time_beyond_future_limit` row is deliberately empty. Bitcoin's real
-future bound is network-adjusted time plus two hours, and network-adjusted
-time is not reconstructable from committed offline evidence. The canonical
-parent's block time is only a neighbor-evidence approximation, so a modest
-excess over parent time + 2h is normal (a block 2–7 hours after its parent is
-ordinary under the real rule), not proof of a violation. The one exception —
-child-chain commit-time evidence showing the `nTime` more than two hours
-beyond the commit time itself — did not occur in the swept corpus. By
-contrast, `time_below_mtp` *is* mechanically re-checkable, because the canonical parent's median-time-past is
-committed canonical-chain context. This is why the dataset contains three
-`time_below_mtp` rows (380,992, 946,213 and 957,780) but no `time_beyond_future_limit` rows. The detailed child-chain
-evidence is recorded below.
+future bound is network-adjusted time (or local node clock in modern Core) plus
+two hours, which is not reconstructable from committed offline evidence, and
+Bitcoin Core rejects a future-dated header with `BlockValidationResult::BLOCK_TIME_FUTURE`
+(`time-too-new`) without marking it permanently failed (`BLOCK_INVALID_HEADER`).
+Once the validating node's clock passes `nTime - 7200s`, the exact same 80-byte
+header becomes consensus-valid, unlike `time_below_mtp`, which is a permanent,
+state-independent `BLOCK_INVALID_HEADER` violation re-checkable offline from the
+canonical parent's median-time-past. Aligning with `bitcoin-data/invalid-blocks`,
+transient `BLOCK_TIME_FUTURE` rejections are not admitted as permanent
+`error_block` entries. The July 2026 19-inventory time-rule sweep omitted
+Namecoin (whose child timestamps live in `data/child-identity/namecoin_child_identity.csv`)
+and found zero future-dated blocks in the other 19 inventories; a subsequent
+Namecoin-hydrated audit verified 19 Braiins Pool (Slush Pool) direct stales
+(`388,747` to `395,096`) whose `nTime` exceeded Namecoin's commit timestamp by
+2.19 to 123.13 hours, explaining why contemporary nodes rejected them at race
+time while keeping them classified as `stale` rather than `error_block`. The
+detailed child-chain evidence for both populations is recorded below.
 
 ### Future-limit follow-up investigation
 
@@ -148,6 +156,25 @@ catalogue. Even the extreme Unobtanium case at height 379,924 (`011bf0d4`),
 whose `nTime` is 125.22 hours beyond the canonical parent time, was committed
 152 seconds before its own `nTime`. It is a very late block, not a future-dated
 one.
+
+When Namecoin's authenticated child timestamps (`data/child-identity/namecoin_child_identity.csv`,
+re-verified directly against live Namecoin Core `getblock` and the six following
+Namecoin blocks `child_height + 1..6`) are joined, 19 Braiins Pool (Slush Pool)
+direct stales between heights `388,747` and `395,096` (December 16, 2015 to
+January 30, 2016; Namecoin heights `262,936` to `269,208`) have `btc_time`
+exceeding `child_block_time` by `+7,897s` (`+2.19h`) up to `+443,254s`
+(`+123.13h`, at height `395,020`, hash `00000000000000000450bb3843bd6200d4d6324410292733b6987aa06b3ad669`,
+committed in Namecoin `269,137`). For 17 of the 19 headers, `btc_time` also
+exceeds the maximum timestamp of the next six Namecoin blocks by `+16,444s` to
+`+440,889s` (the two borderline cases, `393,398` and `394,552`, sit at `+4,853s`
+and `+3,427s` above `max(next 6 Namecoin blocks)`). Namecoin's `CAuxPow::check`
+verifies parent proof of work and Merkle inclusion without enforcing Bitcoin's
+two-hour future-timestamp acceptance check on the parent header, so unbounded
+miner `nTime`-rolling shares won Namecoin blocks while contemporary Bitcoin
+nodes rejected the headers as `time-too-new` (`BLOCK_TIME_FUTURE`). Because
+`BLOCK_TIME_FUTURE` is transient rather than a permanent `BLOCK_INVALID_HEADER`
+consensus failure, all 19 remain accepted `stale` rows here and in
+`bitcoin-data/stale-blocks`.
 
 `nbits_retarget_not_applied` is distinct from a plain `nBits mismatch`
 rejection at a non-boundary height. The latter is the contamination gate's

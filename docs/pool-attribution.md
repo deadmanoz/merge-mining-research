@@ -25,10 +25,12 @@ Identification runs in a fixed order:
 
 1. **scriptSig tags**, matched longest-first so a longer, more specific tag
    wins over a substring of it.
-2. **Coinbase `OP_RETURN` outputs**, scanned for the same registry tags, which
-   is where some pools place their marker instead of the scriptSig.
-3. **Payout addresses**, matched by hash160 (P2PKH, P2SH, P2WPKH), a last
-   resort for tagless miners.
+2. **Coinbase `OP_RETURN` outputs**, scanning every pushed payload for the same
+   registry tags, which is where some pools place their marker instead of the
+   scriptSig.
+3. **Payout addresses**, matched by complete `scriptPubKey` across P2PKH, P2SH,
+   P2WPKH, P2WSH, and P2TR (with P2PK outputs also checked against the P2PKH
+   address of their public key), a last resort for tagless miners.
 
 A coinbase that matches nothing is retained as unknown rather than silently
 dropped. Registry coverage is thinner for earlier years, so an unknown label

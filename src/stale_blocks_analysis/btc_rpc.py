@@ -119,6 +119,20 @@ class BtcRpc:
         payload = json.dumps(calls).encode("utf-8")
         raw = self._transport(payload)
         responses = json.loads(raw)
+        if not isinstance(responses, list) or len(responses) != len(calls):
+            got = (
+                len(responses)
+                if isinstance(responses, list)
+                else type(responses).__name__
+            )
+            raise RuntimeError(
+                f"RPC batch count mismatch: sent {len(calls)} calls, got {got}"
+            )
+        expected_ids = [call["id"] for call in calls]
+        if any(not isinstance(item, dict) or "id" not in item for item in responses):
+            raise RuntimeError("RPC batch response contains malformed item without id")
+        if sorted(item["id"] for item in responses) != sorted(expected_ids):
+            raise RuntimeError("RPC batch response IDs do not match requested call IDs")
         responses.sort(key=lambda x: x["id"])
         return responses
 

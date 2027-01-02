@@ -116,6 +116,11 @@ pipeline reference before regenerating either family.
 
 ## Operational Safety
 
+Terracoin and Qbit hardened live overlays depend on the host nft policy in
+`node-infra/legacy-isolation/`. Install and verify that policy before starting
+the dedicated bridges. Keep archival flags, private config/data paths and
+offline profiles intact; use the documented backup and consumer checks.
+
 Read [docs/node-operations.md](docs/node-operations.md) before node
 or archive work, then the workspace README. Read the ignored
 `docs/private/infra-access.md` in the operator's primary checkout for private
@@ -129,8 +134,16 @@ locations; keep those details out of tracked files and logs.
   disabled until acceptance, and startup ordered after mounts/interfaces.
 - Research-owned images and variants live in `node-infra/<workspace>/`.
   The archive dashboard and Monitor each have separate owning repositories.
+- Authorised live-node upgrades require verified release inputs, a fresh
+  stopped-node recovery point, a retained prior image/config, and RPC plus
+  consumer acceptance before the next node. See the node operations runbook.
 - Use `docker compose` v2. Do not build, start or synchronize nodes as an
   incidental consequence of a research or publication command.
+
+Namecoin's container build uses the pinned nc32.0 source archive, GCC/CMake,
+SQLite and ZMQ, with an isolated Python venv for upstream tests. Its Dockerfile
+runs CTest and focused AuxPoW/name functional tests before producing the
+runtime. See `node-infra/namecoin/README.md`; `just build` there owns this gate.
 
 ## Repository Etiquette
 

@@ -1,11 +1,21 @@
-# RSKj Vetiver 9.0.1
+# RSKj Vetiver 9.0.4
 
-This workspace runs the preserved RSKj 9.0.1 native JAR already archived on
-the migration VM. It does not download, rebuild, or upgrade RSKj. The image
+This workspace packages the verified RSKj 9.0.4 upstream JAR.
+The Dockerfile does not download or compile RSKj. The image
 checks the exact JAR SHA-256 during its build, runs as UID/GID 1000, and uses
 `/data` as its working directory so relative logs remain inside the data bind.
 The harmless image default is `java -version`; do not invoke `co.rsk.Start` for
 help or version probes against a real state directory.
+
+Obtain the JAR and signed `SHA256SUMS.asc` from the
+[9.0.4 release](https://github.com/rsksmart/rskj/releases/tag/VETIVER-9.0.4),
+verify the release signature and JAR hash, then place the JAR in `binaries/`.
+Its SHA-256 is
+`79c2ea69c91092d6804dea75012d03e40057b11b1894783cd4923fd401f7c064`.
+The runtime uses Ubuntu's OpenJDK 17 package `17.0.20.1+1-1~24.04`.
+`RSK_JAR_FILE` selects the same filename for the build and runtime classpath;
+`RSK_JAR_SHA256` supplies its build check. When retaining an older historical
+image, set its original JAR filename and hash as well as `RSK_IMAGE`.
 
 Copy `.env.example` to a private `.env` and select the loaded image, retained
 container name, populated `RSK_DATA_DIR`, and loopback RPC settings. The data

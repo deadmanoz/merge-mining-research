@@ -24,12 +24,14 @@ class AuxPoWMarker:
 
 
 def parse_auxpow_marker(scriptsig: bytes) -> Optional[AuxPoWMarker]:
-    """First ``fabe6d6d`` and the following 44 bytes. The magic may occur only once.
+    """Single ``fabe6d6d`` and the following 40 bytes. The magic may occur only once.
 
-    None when the magic is absent or the tail is short.
+    None when the magic is absent, repeated, or the tail is short.
     """
     offset = scriptsig.find(AUXPOW_MAGIC)
     if offset < 0:
+        return None
+    if scriptsig.find(AUXPOW_MAGIC, offset + 1) >= 0:
         return None
     end = offset + AUXPOW_COMMITMENT_LEN
     if end > len(scriptsig):
@@ -224,28 +226,51 @@ OP_RETURN_TAGS: tuple[OpReturnTag, ...] = (
 )
 
 
-def parse_op_return_payload(script: bytes) -> Optional[bytes]:
-    """First push of an OP_RETURN script, or None."""
+def parse_op_return_payloads(script: bytes) -> Optional[list[bytes]]:
+    """Decoded data pushes of an OP_RETURN script, stopping before any truncated trailing push."""
     if not script or script[0] != OP_RETURN or len(script) < 2:
         return None
-    op = script[1]
-    if 1 <= op <= 0x4B:
-        plen, start = op, 2
-    elif op == 0x4C and len(script) >= 3:
-        plen, start = script[2], 3
-    elif op == 0x4D and len(script) >= 4:
-        plen = int.from_bytes(script[2:4], "little")
-        start = 4
-    elif op == 0x4E and len(script) >= 6:
-        plen = int.from_bytes(script[2:6], "little")
-        start = 6
-    else:
-        # Bare OP_RETURN with no push, or unrecognised opcode.
-        return b""
-    end = start + plen
-    if end > len(script):
-        return None
-    return script[start:end]
+    pushes: list[bytes] = []
+    pos = 1
+    while pos < len(script):
+        op = script[pos]
+        if op == 0x00:
+            pushes.append(b"")
+            pos += 1
+            continue
+        if 1 <= op <= 0x4B:
+            plen, start = op, pos + 1
+        elif op == 0x4C:
+            if pos + 2 > len(script):
+                break
+            plen, start = script[pos + 1], pos + 2
+        elif op == 0x4D:
+            if pos + 3 > len(script):
+                break
+            plen = int.from_bytes(script[pos + 1 : pos + 3], "little")
+            start = pos + 3
+        elif op == 0x4E:
+            if pos + 5 > len(script):
+                break
+            plen = int.from_bytes(script[pos + 1 : pos + 5], "little")
+            start = pos + 5
+        else:
+            # Non-push opcode after OP_RETURN: keep legacy bare-opcode behaviour on first byte.
+            if pos == 1:
+                return [b""]
+            break
+        end = start + plen
+        if end > len(script):
+            break
+        pushes.append(script[start:end])
+        pos = end
+    return pushes or None
+
+
+def parse_op_return_payload(script: bytes) -> Optional[bytes]:
+    """First push of an OP_RETURN script, or None."""
+    pushes = parse_op_return_payloads(script)
+    return pushes[0] if pushes is not None else None
 
 
 @dataclass
@@ -269,10 +294,24 @@ def classify_payload_only(payload: bytes) -> tuple[str, str]:
     return f"unknown:{prefix}", "unknown"
 
 
+_TRUNCATED_UNCONFIGURED_SCRIPTS: tuple[tuple[bytes, str, str], ...] = (
+    (bytes.fromhex("6a24b9e11b6d"), "vcash_truncated", "mm_op_return"),
+    (bytes.fromhex("6a2952534b424c4f434b3a"), "rsk_truncated", "mm_op_return"),
+)
+
+
 def classify_op_return(script: bytes, vout: int) -> Optional[OpReturnMatch]:
     """First registered tag that prefixes the pushed payload. Unknowns keep the four-byte label."""
     if not script or script[0] != OP_RETURN:
         return None
+    for exact_script, trunc_name, trunc_klass in _TRUNCATED_UNCONFIGURED_SCRIPTS:
+        if script == exact_script:
+            return OpReturnMatch(
+                name=trunc_name,
+                klass=trunc_klass,
+                vout=vout,
+                payload_hex=script[2:].hex(),
+            )
     payload = parse_op_return_payload(script)
     if payload is None:
         # Malformed push — preserve the raw script bytes for review.
@@ -330,17 +369,24 @@ HATHOR_SCRIPTSIG_MAGIC = b"Hath"
 def classify_scriptsig_extras(
     scriptsig: bytes, auxpow_offset: Optional[int]
 ) -> list[Marker]:
-    """Non-AuxPoW scriptSig markers, including ASCII tag runs. Does not consult the pool registry.
+    """Non-AuxPoW scriptSig markers. Does not consult the pool registry.
 
-    Hathor's scriptSig ``Hath`` magic is included. A clean script returns an empty list.
+    Hathor's scriptSig ``Hath`` magic is included outside the 44-byte AuxPoW commitment span.
     """
     markers: list[Marker] = []
 
-    # Hathor scriptSig variant — appears anywhere in the scriptSig, not
-    # tied to the BIP-34 height push offset.
-    h_off = scriptsig.find(HATHOR_SCRIPTSIG_MAGIC)
-    if h_off >= 0 and (auxpow_offset is None or h_off != auxpow_offset):
-        # 32-byte payload immediately following the magic.
+    # Search outside the 44-byte AuxPoW commitment span so random "Hath" bytes
+    # inside the 32-byte AuxPoW Merkle root or size/nonce fields cannot collide.
+    search_pos = 0
+    while True:
+        h_off = scriptsig.find(HATHOR_SCRIPTSIG_MAGIC, search_pos)
+        if h_off < 0:
+            break
+        search_pos = h_off + 1
+        if auxpow_offset is not None and (
+            auxpow_offset <= h_off < auxpow_offset + AUXPOW_COMMITMENT_LEN
+        ):
+            continue
         end = h_off + 4 + 32
         if end <= len(scriptsig):
             markers.append(
@@ -351,5 +397,6 @@ def classify_scriptsig_extras(
                     payload_hex=scriptsig[h_off + 4 : end].hex(),
                 )
             )
+        break
 
     return markers

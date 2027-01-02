@@ -659,3 +659,18 @@ def test_unknown_registry_state_warns(tmp_path, capsys):
     )
     attribution._warn_on_unpinned_registry(meta)
     assert "Git metadata unavailable" in capsys.readouterr().err
+
+
+def test_importing_attribution_does_not_create_output_dir(tmp_path, monkeypatch):
+    import importlib
+
+    import stale_blocks_analysis.config as cfg
+
+    uncreated = tmp_path / "no-import-side-effect"
+    monkeypatch.setattr(cfg, "RESULTS_DIR", uncreated)
+    importlib.reload(attribution)
+    try:
+        assert not uncreated.exists()
+    finally:
+        monkeypatch.undo()
+        importlib.reload(attribution)

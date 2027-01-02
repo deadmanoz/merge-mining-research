@@ -689,3 +689,39 @@ def test_thin_extractor_help_does_not_need_credentials(
     assert exc.value.code == 0
     assert "usage:" in capsys.readouterr().out.lower()
     assert rec.calls == []
+
+
+def test_run_extraction_propagates_persistent_rpc_item_error(tmp_path: Path) -> None:
+    class _ErrorRpc:
+        def batch(self, calls: list) -> list:
+            return [
+                {
+                    "id": c["id"],
+                    "result": None,
+                    "error": {"code": -1, "message": "rpc offline"},
+                }
+                for c in calls
+            ]
+
+    stats = {
+        "auxpow_blocks": 0,
+        "skipped_empty": 0,
+        "skipped_short": 0,
+        "skipped_gate": 0,
+        "skipped_parse_error": 0,
+    }
+    with pytest.raises(RuntimeError, match="getblockhash failed at height 100"):
+        extract_driver.run_extraction(
+            rpc=_ErrorRpc(),
+            start=100,
+            end=102,
+            batch_size=2,
+            output_path=tmp_path / "err.csv",
+            csv_columns=CSV_COLUMNS,
+            gate=_gate,
+            parse_row=_parse_row,
+            stats=stats,
+            append=False,
+        )
+    assert stats["skipped_empty"] == 0
+    assert stats["skipped_parse_error"] == 0

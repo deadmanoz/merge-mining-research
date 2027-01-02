@@ -610,3 +610,31 @@ def test_unknown_observation_preserves_unparseable_outputs(tmp_path: Path) -> No
     [observation] = state["unknown_observations_by_hash"][block_hash]
 
     assert observation.outputs == "notatemplate:34.5"
+
+
+def test_fetch_mainchain_status_distinguishes_not_found_from_rpc_fault() -> None:
+    from stale_blocks_analysis.reconcile_observations import fetch_mainchain_status
+
+    missing_hash = "11" * 32
+    fault_hash = "22" * 32
+
+    class _StatusRpc:
+        def __init__(self, error_obj):
+            self.error_obj = error_obj
+
+        def batch(self, calls):
+            return [{"id": calls[0]["id"], "result": None, "error": self.error_obj}]
+
+    ok = fetch_mainchain_status(
+        [missing_hash],
+        _StatusRpc({"code": -5, "message": "Block not found"}),  # type: ignore[arg-type]
+        batch_size=10,
+    )
+    assert ok[missing_hash] == {"exists": False, "on_mainchain": False}
+
+    with pytest.raises(RuntimeError, match="getblockheader failed"):
+        fetch_mainchain_status(
+            [fault_hash],
+            _StatusRpc({"code": -28, "message": "Loading block index..."}),  # type: ignore[arg-type]
+            batch_size=10,
+        )

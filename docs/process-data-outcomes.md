@@ -25,7 +25,9 @@ BIP66-invalid root at 363,731. Eight preceding strict observations move to
 errors; two new Huntercoin and three previously private sibling-chain
 observations enter the error aggregate. The upstream-listed 363,736 parent is
 excluded from accepted recovery. An additional Huntercoin witness of the already catalogued BIP34-invalid
-331,674 parent brings the error ledger to 121 observations. The source unknown
+331,674 parent brought that stage of the error ledger to 121 observations (123
+after admitting the AntPool empty-block coinbase overpayments at 494,933 and
+544,568). The source unknown
 buckets are preserved.
 
 The published state combines every chain's committed loader input as a

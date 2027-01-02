@@ -5,7 +5,7 @@
 | Ticker | IXC |
 | AuxPoW activation | 2011-12-31 (IXC height 45,001, BTC height ~159,910) |
 | Network status | Dormant (~8 reachable peers at sync time, DNS seeds dead) |
-| Chronological position | 4 of 27 (after namecoin, geistgeld, i0coin; before coiledcoin) |
+| Chronological position | 4 of 28 (after namecoin, geistgeld, i0coin; before coiledcoin) |
 | In Stifter et al. 2018 baseline | **Yes** (one of the paper's seven measured Bitcoin-parent chains; Table 1) |
 | Source tag (in code) | `ixcoin` |
 | Loader | `load_ixcoin_stales()` in `src/stale_blocks_analysis/stale_blocks.py` |
@@ -26,7 +26,7 @@ ixcoin was the fourth SHA-256d AuxPoW chain by merged-mining activation order (a
 - **Pre-AuxPoW** (IXC 0 → 45,000): solo SHA-256 mining, no embedded BTC parent headers.
 - **BIP34 transition**: before height 224,413, height is resolved from the active-chain parent without enforcing a coinbase prefix. From 224,413 through 227,930, the prefix is required for version 2 or newer blocks while version 1 remains valid. From 227,931 it is required for every valid block. The CSV's `btc_height` is the parent-derived value.
 - **No BCH/BSV contamination** to filter: ixcoin's accepted candidate set ends at BTC 422,212 (Jul 2016), well before the BCH fork in Aug 2017. The public set contains 464 publication-gate-accepted direct-stale header candidates. Fourteen historical candidates are excluded: 11 fail BIP34 height, one post-BIP66 version 2 header fails the minimum version 3 rule, one has a 103-byte coinbase scriptSig above Bitcoin's 100-byte limit, and the externally verified 197,438 body overpays its coinbase. See the [data validity contract](../data-validity.md) for the gate's scope.
-- **Current audit**: on 20 July 2026, all 465 accepted direct rows were replayed against Bitcoin Core tip 958,882 and passed every available header-context check. This was not a full-block consensus replay.
+- **Current audit**: on 20 July 2026, all 465 then-accepted direct rows were replayed against Bitcoin Core tip 958,882 and passed every available header-context check (subsequent removal of the body-invalid 197,438 coinbase overpayment leaves 464 accepted rows). This was not a full-block consensus replay.
 - **Network fragility**: only 8 reachable peers at sync. Chain data has been backed up; if the network collapses entirely before any further extraction work, the snapshot is the only remaining source.
 
 **Reference scripts.**

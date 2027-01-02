@@ -128,3 +128,13 @@ extraction records its scanned interval (see `docs/chains/terracoin.md`). Live
 capture continues from the regenerated publication's proven coverage tip with
 a 64-block overlap; bounded Monitor backfill is a repair tool, not the
 recovery path. Node tip alone does not establish extraction completeness.
+
+## Live containment
+
+For the retained confirmed-block service, layer `compose.hardened.yml` after
+`compose.live.yml`. It replaces host networking with a dedicated bridge,
+keeps only private authenticated RPC, disables transaction relay, and limits
+container privileges and writes. Install the host network policy first and
+follow the [isolation and recovery runbook](../legacy-isolation/README.md).
+This contains exposure without claiming inherited daemon bugs are fixed.
+
