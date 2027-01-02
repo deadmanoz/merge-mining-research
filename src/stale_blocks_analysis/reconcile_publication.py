@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
+import subprocess
 from collections import Counter, defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -304,6 +306,85 @@ def partition_ancestry_rows(
         else:
             unpublishable.append(row)
     return accepted, unpublishable, error_candidates
+
+
+# Private-IPv4 portion of justfile check-leaks; the preceding [A-Za-z0-9._-]
+# label charset gate already rejects '/'-paths, multi-word phrases, and CIDRs.
+_LEAK_BASELINE_RE = re.compile(
+    r"(?:^|[^0-9.])(?:192\.168\.|10\.(?:0\.0|10|20|21|22)\.|"
+    r"100\.(?:6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.)[0-9]"
+)
+_DISALLOWED_RPC_SOURCE_LABEL_MSG = (
+    "--rpc-source-label matched a disallowed private-infrastructure token; "
+    "use a stable non-secret role label such as 'core-reference'"
+)
+
+
+def _default_leak_tokens_paths() -> tuple[Path, ...]:
+    """Return candidate .leak-tokens files for this checkout and any primary worktree."""
+    direct = PROJECT_ROOT / ".leak-tokens"
+    if not (PROJECT_ROOT / ".git").is_file():
+        return (direct,)
+    try:
+        completed = subprocess.run(
+            ["git", "-C", str(PROJECT_ROOT), "rev-parse", "--git-common-dir"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+    except (OSError, subprocess.CalledProcessError):
+        raise ValueError(
+            "unable to resolve git common directory for .leak-tokens lookup"
+        ) from None
+    raw_common = completed.stdout.strip()
+    if not raw_common:
+        raise ValueError(
+            "unable to resolve git common directory for .leak-tokens lookup"
+        )
+    common_dir = Path(raw_common)
+    if not common_dir.is_absolute():
+        common_dir = (PROJECT_ROOT / common_dir).resolve()
+    else:
+        common_dir = common_dir.resolve()
+    if common_dir.name == ".git" and common_dir.parent != PROJECT_ROOT.resolve():
+        return (direct, common_dir.parent / ".leak-tokens")
+    return (direct,)
+
+
+def validate_publication_rpc_source_label(
+    label: str,
+    *,
+    leak_tokens_path: Path | None = None,
+) -> None:
+    """Reject publication RPC labels matching check-leaks or .leak-tokens."""
+    if _LEAK_BASELINE_RE.search(label):
+        raise ValueError(_DISALLOWED_RPC_SOURCE_LABEL_MSG)
+    candidates = (
+        (leak_tokens_path,)
+        if leak_tokens_path is not None
+        else _default_leak_tokens_paths()
+    )
+    for path in candidates:
+        if not path.exists() and not path.is_symlink():
+            continue
+        try:
+            raw = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            raise ValueError(
+                "unable to read private-infrastructure .leak-tokens file"
+            ) from None
+        for line_number, line in enumerate(raw.splitlines(), start=1):
+            if not line.strip() or line.lstrip().startswith("#"):
+                continue
+            try:
+                pattern = re.compile(line)
+            except re.error:
+                raise ValueError(
+                    "invalid private-infrastructure leak-token regex at line "
+                    f"{line_number}"
+                ) from None
+            if pattern.search(label):
+                raise ValueError(_DISALLOWED_RPC_SOURCE_LABEL_MSG)
 
 
 def validate_output_mode(

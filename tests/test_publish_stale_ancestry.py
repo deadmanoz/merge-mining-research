@@ -4,9 +4,12 @@ import csv
 import importlib.util
 import subprocess
 import sys
+import traceback
 from pathlib import Path
 
 import pytest
+
+from stale_blocks_analysis import reconcile_publication
 
 REPO = Path(__file__).resolve().parents[1]
 SCRIPT = REPO / "scripts" / "prep" / "publish_stale_ancestry.py"
@@ -315,3 +318,201 @@ def test_incomplete_rollback_preserves_all_backups_and_blocks_next_install(
         module._install_transaction({first: staged_first, second: staged_second})
 
     assert sorted(tmp_path.glob(".*.previous-*")) == backups
+
+
+def test_validate_publication_rpc_source_label_accepts_role_label_and_rejects_leaks(
+    tmp_path: Path,
+) -> None:
+    reconcile_publication.validate_publication_rpc_source_label(
+        "core-reference",
+        leak_tokens_path=tmp_path / "absent.leak-tokens",
+    )
+
+    leak_tokens = tmp_path / ".leak-tokens"
+    leak_tokens.write_text(
+        "# synthetic operator tokens\n\n  # indented comment\n"
+        r"internal-box-[0-9]+" + "\n" + r"alice\.ops" + "\n",
+        encoding="utf-8",
+    )
+    reconcile_publication.validate_publication_rpc_source_label(
+        "core-reference",
+        leak_tokens_path=leak_tokens,
+    )
+
+    disallowed = (
+        "internal-box-02",
+        "node-alice.ops",
+        ".".join(("192", "168", "1", "10")),
+        ".".join(("node-10", "20", "0", "4")),
+        ".".join(("host-100", "64", "1", "2")),
+    )
+    for label in disallowed:
+        with pytest.raises(
+            ValueError,
+            match="--rpc-source-label matched a disallowed private-infrastructure token",
+        ) as exc_info:
+            reconcile_publication.validate_publication_rpc_source_label(
+                label,
+                leak_tokens_path=leak_tokens,
+            )
+        message = str(exc_info.value)
+        assert label not in message
+        assert "internal-box" not in message
+        assert "alice" not in message
+
+
+def test_validate_publication_rpc_source_label_fails_closed_on_bad_leak_tokens_file(
+    tmp_path: Path,
+) -> None:
+    bad_regex = tmp_path / "bad-regex.leak-tokens"
+    bad_regex.write_text("# header\n\n[unterminated-secret\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="line 3") as regex_exc:
+        reconcile_publication.validate_publication_rpc_source_label(
+            "core-reference",
+            leak_tokens_path=bad_regex,
+        )
+    assert "unterminated-secret" not in str(regex_exc.value)
+    assert regex_exc.value.__suppress_context__ is True
+    assert "unterminated-secret" not in "".join(
+        traceback.format_exception(regex_exc.value)
+    )
+
+    bad_utf8 = tmp_path / "bad-utf8.leak-tokens"
+    bad_utf8.write_bytes(b"\xff\xfe-secret-token")
+    with pytest.raises(
+        ValueError,
+        match="unable to read private-infrastructure .leak-tokens file",
+    ) as utf8_exc:
+        reconcile_publication.validate_publication_rpc_source_label(
+            "core-reference",
+            leak_tokens_path=bad_utf8,
+        )
+    assert "secret-token" not in str(utf8_exc.value)
+    assert utf8_exc.value.__suppress_context__ is True
+    assert "secret-token" not in "".join(traceback.format_exception(utf8_exc.value))
+
+    broken_link = tmp_path / "broken.leak-tokens"
+    broken_link.symlink_to(tmp_path / "missing-target")
+    with pytest.raises(
+        ValueError,
+        match="unable to read private-infrastructure .leak-tokens file",
+    ):
+        reconcile_publication.validate_publication_rpc_source_label(
+            "core-reference",
+            leak_tokens_path=broken_link,
+        )
+
+
+def test_validate_publication_rpc_source_label_discovers_primary_checkout_in_worktree(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    primary = tmp_path / "primary"
+    linked = tmp_path / "linked"
+    primary.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=primary, check=True)
+    subprocess.run(["git", "config", "user.email", "t@t"], cwd=primary, check=True)
+    subprocess.run(["git", "config", "user.name", "t"], cwd=primary, check=True)
+    (primary / "README.md").write_text("seed\n", encoding="utf-8")
+    subprocess.run(["git", "add", "README.md"], cwd=primary, check=True)
+    subprocess.run(["git", "commit", "-qm", "init"], cwd=primary, check=True)
+    subprocess.run(
+        ["git", "worktree", "add", "-q", str(linked), "-b", "wt"],
+        cwd=primary,
+        check=True,
+    )
+    (primary / ".leak-tokens").write_text("primary-secret-host\n", encoding="utf-8")
+    assert not (linked / ".leak-tokens").exists()
+
+    monkeypatch.setattr(reconcile_publication, "PROJECT_ROOT", linked)
+    reconcile_publication.validate_publication_rpc_source_label("core-reference")
+
+    with pytest.raises(
+        ValueError,
+        match="--rpc-source-label matched a disallowed private-infrastructure token",
+    ) as exc_info:
+        reconcile_publication.validate_publication_rpc_source_label(
+            "primary-secret-host"
+        )
+    assert "primary-secret-host" not in str(exc_info.value)
+
+
+def test_ancestry_cli_enforces_leak_tokens_on_publication_only(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    ancestry = _load_ancestry_module()
+    fake_repo = tmp_path / "repo"
+    fake_repo.mkdir()
+    (fake_repo / ".leak-tokens").write_text(
+        "# synthetic tokens\n\nmy-private-host\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(reconcile_publication, "PROJECT_ROOT", fake_repo)
+    monkeypatch.delenv("BTC_RPC_SOURCE_LABEL", raising=False)
+
+    out = tmp_path / "out"
+    base_args = [
+        "--results-dir",
+        str(out / "results"),
+        "--parent-verdicts-csv",
+        str(out / "parents.csv"),
+        "--observations-csv",
+        str(out / "observations.csv"),
+        "--error-candidates-csv",
+        str(out / "errors.csv"),
+    ]
+
+    def fail_if_baseline_loaded(*_args, **_kwargs):
+        raise AssertionError("disallowed labels must fail before baseline load")
+
+    monkeypatch.setattr(ancestry, "load_publication_baseline", fail_if_baseline_loaded)
+
+    ip_label = ".".join(("node-192", "168", "0", "9"))
+    for bad_label in ("my-private-host", ip_label):
+        with pytest.raises(SystemExit, match="2"):
+            ancestry.main(
+                ["--check-mainchain", "--rpc-source-label", bad_label, *base_args]
+            )
+        err = capsys.readouterr().err
+        assert (
+            "--rpc-source-label matched a disallowed private-infrastructure token"
+            in err
+        )
+        assert bad_label not in err
+
+    monkeypatch.setenv("BTC_RPC_SOURCE_LABEL", "my-private-host")
+    with pytest.raises(SystemExit, match="2"):
+        ancestry.main(["--check-mainchain", *base_args])
+    env_err = capsys.readouterr().err
+    assert (
+        "--rpc-source-label matched a disallowed private-infrastructure token"
+        in env_err
+    )
+    assert "my-private-host" not in env_err
+    monkeypatch.delenv("BTC_RPC_SOURCE_LABEL")
+
+    def stop_at_baseline(*_args, **_kwargs):
+        raise ValueError("reached-baseline-gate")
+
+    monkeypatch.setattr(ancestry, "load_publication_baseline", stop_at_baseline)
+    with pytest.raises(SystemExit, match="2"):
+        ancestry.main(
+            ["--check-mainchain", "--rpc-source-label", "core-reference", *base_args]
+        )
+    assert "reached-baseline-gate" in capsys.readouterr().err
+
+    def stop_at_discovery(*_args, **_kwargs):
+        raise ValueError("reached-discovery-gate")
+
+    monkeypatch.setattr(
+        ancestry, "select_foundation_classifier_family", stop_at_discovery
+    )
+    with pytest.raises(SystemExit, match="2"):
+        ancestry.main(
+            ["--allow-partial", "--rpc-source-label", "my-private-host", *base_args]
+        )
+    partial_err = capsys.readouterr().err
+    assert "reached-discovery-gate" in partial_err
+    assert "disallowed private-infrastructure token" not in partial_err

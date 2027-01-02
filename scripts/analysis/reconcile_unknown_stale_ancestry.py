@@ -47,6 +47,7 @@ from stale_blocks_analysis.reconcile_publication import (
     render_and_publish,
     validate_output_mode,
     validate_publication_discovery,
+    validate_publication_rpc_source_label,
 )
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
@@ -107,6 +108,11 @@ def main(argv: list[str] | None = None) -> None:
             "publication reconciliation requires a specific --rpc-source-label; "
             "'configured-node' is diagnostic-only"
         )
+    if not args.allow_partial:
+        try:
+            validate_publication_rpc_source_label(args.rpc_source_label)
+        except ValueError as exc:
+            parser.error(str(exc))
     validate_output_mode(
         args,
         parser,
